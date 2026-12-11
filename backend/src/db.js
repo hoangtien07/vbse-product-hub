@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const cfg = require('./config');
+const { seedCatalog } = require('./catalog-seed');
 
 let db;
 function open(file = cfg.dbFile) {
@@ -22,19 +23,8 @@ function migrate(d) {
   if (!userCols.includes('login_fail_count')) d.exec('ALTER TABLE users ADD COLUMN login_fail_count INTEGER NOT NULL DEFAULT 0');
   if (!userCols.includes('login_fail_at')) d.exec('ALTER TABLE users ADD COLUMN login_fail_at TEXT');
   if (!userCols.includes('locked_until')) d.exec('ALTER TABLE users ADD COLUMN locked_until TEXT');
-  // INSERT OR IGNORE (không phải "chỉ khi bảng rỗng"): để khi thêm danh mục mới ở bản sau, CSDL đã có từ trước
-  // vẫn tự bổ sung đúng hàng còn thiếu mà không đụng tới active/trạng thái IT đã đặt cho hàng đã có.
-  const groups = [['KDV', 'Kinh doanh vốn'], ['TVTCDN', 'Tư vấn tài chính doanh nghiệp'], ['MG', 'Môi giới'], ['DT', 'Đào tạo & tư vấn đầu tư'], ['TD', 'Tự doanh']];
-  const insG = d.prepare('INSERT OR IGNORE INTO catalog_groups(code,name,active) VALUES(?,?,1)');
-  for (const [code, name] of groups) insG.run(code, name);
-  const items = [
-    ['type', 'capital', 'Sản phẩm vốn'], ['type', 'service', 'Dịch vụ'], ['type', 'book', 'Sách, khóa học'], ['type', 'proprietary', 'Danh mục nội bộ'],
-    ['unit', 'tỷ đồng', 'Tỷ đồng'], ['unit', 'triệu đồng', 'Triệu đồng'], ['unit', 'đồng', 'Đồng'], ['unit', 'cuốn', 'Cuốn'], ['unit', 'suất', 'Suất'],
-    ['dept', 'KDV', 'Kinh doanh vốn'], ['dept', 'TVTCDN', 'Tư vấn tài chính doanh nghiệp'], ['dept', 'MG', 'Môi giới'], ['dept', 'DT', 'Đào tạo & tư vấn đầu tư'], ['dept', 'TD', 'Tự doanh'],
-    ['channel', 'Môi giới', 'Môi giới'], ['channel', 'Doanh nghiệp', 'Doanh nghiệp'], ['channel', 'Nội bộ', 'Nội bộ'],
-  ];
-  const insI = d.prepare('INSERT OR IGNORE INTO catalog_items(kind,code,name,active) VALUES(?,?,?,1)');
-  for (const [kind, code, name] of items) insI.run(kind, code, name);
+  if (!userCols.includes('password_hash')) d.exec('ALTER TABLE users ADD COLUMN password_hash TEXT');
+  seedCatalog((sql, ...args) => d.prepare(sql).run(...args));
 }
 function close() { if (db) { db.close(); db = null; } }
 const get = (sql, ...p) => open().prepare(sql).get(...p);
@@ -57,3 +47,4 @@ function nextSeq(name) {
   });
 }
 module.exports = { open, close, get, all, run, exec, tx, nextSeq };
+if (process.env.DATABASE_URL) module.exports = require('./postgres');

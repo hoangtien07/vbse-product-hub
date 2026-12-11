@@ -257,14 +257,23 @@ function clone(user, id) {
 
 /* ---------- Tài liệu ---------- */
 function attachFile(user, productId, file) {
-  const { p } = editableDraft(user, productId); const docs = [...(p.docs || []), { id: file.id, name: file.name, sec: file.security, scan: file.scan, ver: 'v1' }];
-  db.run('UPDATE products SET data=json_set(data, \'$.docs\', json(?)), rev=rev+1 WHERE id=?', JSON.stringify(docs), productId);
+  db.tx(() => {
+    const { row } = editableDraft(user, productId);
+    const data = jparse(row.data, {});
+    data.docs = [...(data.docs || []), { id: file.id, name: file.name, sec: file.security, scan: file.scan, ver: 'v1' }];
+    db.run('UPDATE products SET data=?, rev=rev+1 WHERE id=?', JSON.stringify(data), productId);
+  });
 }
 function detachFile(user, productId, fileId) {
-  const { p } = editableDraft(user, productId); const docs = (p.docs || []).filter(d => d.id !== fileId);
-  if (docs.length === (p.docs || []).length) throw notFound('Không tìm thấy tài liệu.');
-  db.run('UPDATE products SET data=json_set(data, \'$.docs\', json(?)), rev=rev+1 WHERE id=?', JSON.stringify(docs), productId);
-  audit.log(user.id, 'Gỡ tài liệu khỏi nháp', productId, fileId, '—', '');
+  db.tx(() => {
+    const { row } = editableDraft(user, productId);
+    const data = jparse(row.data, {});
+    const existing = data.docs || [];
+    data.docs = existing.filter(doc => doc.id !== fileId);
+    if (data.docs.length === existing.length) throw notFound('Không tìm thấy tài liệu.');
+    db.run('UPDATE products SET data=?, rev=rev+1 WHERE id=?', JSON.stringify(data), productId);
+    audit.log(user.id, 'Gỡ tài liệu khỏi nháp', productId, fileId, '—', '');
+  });
 }
 function setDocScan(fileId, scan) {
   for (const r of db.all('SELECT id,data FROM products')) { const d = jparse(r.data, {}); if ((d.docs || []).some(x => x.id === fileId)) { d.docs.forEach(x => { if (x.id === fileId) x.scan = scan; }); db.run('UPDATE products SET data=? WHERE id=?', JSON.stringify(d), r.id); } }

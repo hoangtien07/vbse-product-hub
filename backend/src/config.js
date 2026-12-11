@@ -3,6 +3,7 @@ require('./env');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const env = process.env;
+const cloud = Boolean(env.DATABASE_URL);
 const bool = (v, d) => (v === undefined || v === '' ? d : /^(1|true|yes)$/i.test(v));
 const num = (v, d) => (v === undefined || v === '' ? d : Number(v));
 const abs = p => (!p ? '' : p === ':memory:' ? p : path.resolve(root, p));
@@ -11,7 +12,8 @@ module.exports = {
   port: num(env.PORT, 3000),
   staticDir: abs(env.STATIC_DIR),
   corsOrigins: (env.CORS_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean),
-  cookieSecure: bool(env.COOKIE_SECURE, false),
+  cookieSecure: cloud || env.VERCEL === '1' || bool(env.COOKIE_SECURE, false),
+  cloud,
   tls: {                                   // HTTPS trực tiếp cho môi trường không có reverse proxy đặt sẵn TLS (xem backend/README.md mục TLS)
     certFile: env.TLS_CERT_FILE ? abs(env.TLS_CERT_FILE) : '',
     keyFile: env.TLS_KEY_FILE ? abs(env.TLS_KEY_FILE) : '',
@@ -22,7 +24,7 @@ module.exports = {
   sessionAbsMs: num(env.SESSION_ABSOLUTE_HOURS, 12) * 3600e3,
   dbFile: abs(env.DB_FILE || './data/producthub.db'),
   storageDir: abs(env.STORAGE_DIR || './data/files'),
-  authMode: env.AUTH_MODE || 'dev',
+  authMode: cloud || env.VERCEL === '1' ? 'managed' : env.AUTH_MODE || 'dev',
   oidc: {
     issuer: (env.OIDC_ISSUER || '').replace(/\/$/, ''),
     clientId: env.OIDC_CLIENT_ID || '',

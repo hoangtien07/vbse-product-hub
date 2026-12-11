@@ -251,7 +251,7 @@ A.render = () => {
       ${(!A.live||A.demo)?`<div class="row"><select id="role-switch" data-change="switchUser" aria-label="Đổi tài khoản demo">${DEMO_LOGINS.filter(id=>A.user(id)&&A.user(id).roles[0]).map(id=>`<option value="${id}" ${id===me.id?'selected':''}>${esc(A.user(id).name)} — ${esc(ROLES[A.user(id).roles[0]].name)}</option>`).join('')}</select></div>`:''}
       <div class="row small muted" style="justify-content:space-between;align-items:center"><span title="${(!A.live||A.demo)?'Đồng hồ demo — khớp dữ liệu mockup URD':'Giờ hệ thống'}">⏱ ${A.fmtDT(CFG.now)}</span>${(!A.live||A.demo)?`<button class="btn sec sm" data-act="advClock" title="Tua đồng hồ demo +1 ngày (kích hoạt hết hạn giữ chỗ, quá hạn cập nhật…)">+1 ngày</button>`:''}</div>
       ${A.live&&A.demo?`<div class="row"><a href="#" class="xs muted" data-act="simIdleWarn">Demo (AC05): mô phỏng cảnh báo sắp hết phiên</a></div>`:''}
-      <div class="row"><button class="btn ghost sm" data-act="logout">Đăng xuất</button></div>
+      <div class="row">${A.mode==='managed'?'<button class="btn ghost sm" data-act="changePassword">Đổi mật khẩu</button>':''}<button class="btn ghost sm" data-act="logout">Đăng xuất</button></div>
     </div>
   </aside>
   <main class="main" id="main">

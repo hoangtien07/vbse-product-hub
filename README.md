@@ -7,8 +7,9 @@
 | Đường dẫn | Nội dung |
 | --- | --- |
 | [`site/`](site/) | Giao diện HTML, CSS và JavaScript |
-| [`backend/`](backend/) | API Node.js, xác thực OIDC, SQLite và xử lý tệp đính kèm |
-| [`vercel.mjs`](vercel.mjs) | Triển khai giao diện lên Vercel và chuyển tiếp yêu cầu API |
+| [`backend/`](backend/) | API Node.js, phân quyền, nghiệp vụ và lưu trữ |
+| [`api/`](api/) | Điểm vào của Vercel Functions |
+| [`vercel.json`](vercel.json) | Cấu hình giao diện, API và lịch tác vụ |
 
 ## Chạy demo
 
@@ -23,29 +24,38 @@ Mở [http://localhost:3000](http://localhost:3000) và chọn một tài khoả
 
 ## Triển khai Product với Vercel
 
-Vercel phục vụ giao diện từ `site/` và chuyển tiếp `/api/*` tới backend qua HTTPS. Backend tiếp tục chạy trên máy chủ có ổ đĩa bền vững để lưu SQLite, phiên đăng nhập và tệp đính kèm. Vercel Functions cung cấp thư mục tạm `/tmp`, nên kiến trúc hiện tại cần backend riêng để lưu dữ liệu. [Vercel Functions runtimes](https://vercel.com/docs/functions/runtimes)
+Giao diện `site/` và API chạy cùng tên miền Vercel. API sử dụng Neon PostgreSQL cho dữ liệu nghiệp vụ và phiên đăng nhập. Tài liệu và báo cáo lớn được lưu trong Vercel Blob riêng tư, sau bước kiểm tra quyền của ứng dụng. Bản cloud dùng tài khoản riêng do IT quản lý và khởi tạo từ CSDL trống.
 
-### 1. Chuẩn bị backend
+### 1. Tạo dự án và kết nối lưu trữ
 
-1. Trên máy chủ backend, sao chép [`backend/.env.example`](backend/.env.example) thành `backend/.env`. Đặt `PORT=3002`, `AUTH_MODE=oidc`, `COOKIE_SECURE=true` và điền thông tin OIDC do IT cấp. Xóa `ALLOW_DEV_AUTH` nếu có.
-2. Đặt `OIDC_REDIRECT_URI` thành URL người dùng truy cập trên Vercel kèm `/api/auth/callback`, ví dụ `https://producthub.example.com/api/auth/callback`. Đăng ký đúng URL đó tại nhà cung cấp SSO. Tạo tài khoản đầu tiên bằng [script cấp tài khoản](HUONG_DAN_CAI_DAT_LOCAL.md#3-chạy-với-dữ-liệu-thật-trên-máy).
-3. Cấu hình một địa chỉ HTTPS mà Vercel có thể kết nối, ví dụ `https://api-producthub.example.com`. Dùng chứng chỉ tin cậy cho tên DNS đó. IP nội bộ `10.4.35.31` cần một đường kết nối riêng được IT cấu hình để Vercel truy cập.
-4. Chạy backend từ thư mục `backend` và kiểm tra `/api/health` ở địa chỉ HTTPS của backend.
+1. Import repo `hoangtien07/vbse-product-hub` từ nhánh `main`. Chọn **Root Directory** là thư mục gốc và **Framework Preset → Other**. `vercel.json` đặt Output Directory là `site`.
+2. Trong **Storage**, kết nối [Neon PostgreSQL](https://vercel.com/docs/postgres) và tạo [Vercel Blob riêng tư](https://vercel.com/docs/vercel-blob/private-storage). Kiểm tra môi trường Production có `DATABASE_URL` và `BLOB_READ_WRITE_TOKEN`.
+3. Thêm `CRON_SECRET` với giá trị ngẫu nhiên dài ít nhất 32 ký tự. Tác vụ tự động xử lý hết hạn giữ chỗ, công bố phiên bản đến ngày hiệu lực và thu hồi quyền hết hạn. Lịch mỗi phút cần [gói hỗ trợ Cron một phút](https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing).
 
-   ```sh
-   node --env-file=.env --disable-warning=ExperimentalWarning scripts/run.js local
-   ```
+### 2. Khởi tạo CSDL và tài khoản IT
 
-Xem thêm [cấu hình SSO, lưu trữ và HTTPS](backend/README.md).
+Từ một máy có Node.js 24, tạo file `.env` ở thư mục gốc của bản checkout dùng để khởi tạo:
 
-### 2. Import repo trên Vercel
+```dotenv
+DATABASE_URL=<chuỗi-kết-nối-Neon>
+INIT_ADMIN_EMAIL=<email-quản-trị>
+INIT_ADMIN_NAME="Quản trị IT"
+INIT_ADMIN_HR=<mã-nhân-sự>
+INIT_ADMIN_PASSWORD=<mật-khẩu-riêng-tối-thiểu-12-ký-tự>
+```
 
-1. Trong Vercel, chọn **Add New → Project** và import `hoangtien07/vbse-product-hub` qua tích hợp GitHub. Cấp cho Vercel quyền đọc repo riêng tư.
-2. Giữ **Root Directory** là thư mục gốc của repo. Cấu hình trong `vercel.mjs` đặt thư mục đầu ra là `site`.
-3. Thêm biến `PRODUCT_API_ORIGIN` vào môi trường **Production**, ví dụ `https://api-producthub.example.com`. Điền URL gốc HTTPS của backend, không thêm `/api`.
-4. Chọn **Deploy**. Kiểm tra `/api/health` trên tên miền Vercel trả về `ok: true`, `authMode: "oidc"` và `demo: false`. Sau đó kiểm tra đăng nhập SSO và quyền truy cập với tài khoản đã được cấp.
+```sh
+npm ci
+npm run cloud:init
+```
 
-Giữ `.env`, cơ sở dữ liệu, tệp tải lên, khóa TLS và token ngoài Git. Xem [cấu hình chuyển tiếp của Vercel](https://vercel.com/docs/routing/rewrites).
+Lệnh áp dụng schema và chỉ tạo tài khoản IT khi bảng người dùng còn trống. Xóa `INIT_ADMIN_PASSWORD` khỏi file cục bộ sau khi khởi tạo. Các biến `INIT_ADMIN_*` chỉ dùng cho lệnh khởi tạo. Giữ `.env` và thông tin đăng nhập ngoài Git.
+
+### 3. Deploy và kiểm tra
+
+Deploy trên Vercel và mở `/api/health`. Phản hồi cần có `ok: true`, `authMode: "managed"` và `cloud: true`. Đăng nhập bằng tài khoản IT đã tạo, rồi vào **Người dùng & phân quyền** để tạo tài khoản, cấp vai trò, khóa hoặc đặt lại mật khẩu. Người dùng tự đổi mật khẩu từ thanh bên. Đổi hoặc đặt lại mật khẩu sẽ thu hồi các phiên cũ.
+
+Bản Vercel dùng `DATABASE_URL`, `BLOB_READ_WRITE_TOKEN` và `CRON_SECRET`. Nếu dự án từng import theo hướng chuyển tiếp API, có thể xóa `PRODUCT_API_ORIGIN` khỏi cài đặt Vercel.
 
 ## Kiểm thử backend
 

@@ -15,7 +15,7 @@ const { writeXlsxBuffer } = require('../xlsx-writer');
 const { forbidden, notFound } = require('../util');
 
 const REPORT_LABELS = { dept: 'Danh mục theo phòng', approval: 'Tình trạng duyệt', expiring: 'Sắp hết hiệu lực', stock: 'Nguồn hàng', policy: 'Lịch sử chính sách' };
-const enabled = cfg.dbFile !== ':memory:';
+const enabled = !cfg.cloud && cfg.dbFile !== ':memory:';
 const dir = enabled ? path.join(path.dirname(cfg.dbFile), 'exports') : null;
 if (enabled) fs.mkdirSync(dir, { recursive: true });
 
@@ -25,6 +25,7 @@ function requestExport(user, kind, q) {
   const label = REPORT_LABELS[kind] || kind;
   audit.log(user.id, 'Xuất báo cáo', label, '—', rows.length + ' dòng', JSON.stringify(q || {}));
   const sheetName = label.slice(0, 31);
+  if (cfg.cloud) return cloudExport(user, kind, columns, rows, sheetName);
   if (!enabled || rows.length <= cfg.biz.exportBigRows) return { sync: true, buffer: writeXlsxBuffer(columns, rows, sheetName) };
 
   const id = 'EXP-' + crypto.randomBytes(6).toString('hex');
@@ -40,12 +41,31 @@ function requestExport(user, kind, q) {
   w.on('error', e => db.run("UPDATE export_jobs SET status='error', error=?, done_at=? WHERE id=?", e.message, clock.iso(clock.now()), id));
   return { queued: true, jobId: id };
 }
+async function cloudExport(user, kind, columns, rows, sheetName) {
+  const buffer = writeXlsxBuffer(columns, rows, sheetName);
+  if (rows.length <= cfg.biz.exportBigRows && buffer.length < 4 * 1048576) return { sync: true, buffer };
+  const id = 'EXP-' + crypto.randomBytes(6).toString('hex');
+  const pathname = `reports/${id}.xlsx`;
+  const store = require('../cloud-files');
+  await store.save(pathname, buffer);
+  try {
+    const now = clock.iso(clock.now());
+    db.run("INSERT INTO export_jobs(id,user_id,kind,status,rows,created_at,done_at,file) VALUES(?,?,?,'done',?,?,?,?)",
+      id, user.id, kind, rows.length, now, now, pathname);
+  } catch (error) {
+    await store.remove(pathname).catch(() => {});
+    throw error;
+  }
+  return { queued: true, jobId: id };
+}
+
 const myJobs = user => db.all('SELECT * FROM export_jobs WHERE user_id=? ORDER BY created_at DESC LIMIT 20', user.id)
   .map(j => ({ id: j.id, kind: j.kind, label: REPORT_LABELS[j.kind] || j.kind, status: j.status, rows: j.rows, createdAt: j.created_at, doneAt: j.done_at }));
 function download(user, jobId) {
   const j = db.get('SELECT * FROM export_jobs WHERE id=?', jobId);
   if (!j || j.user_id !== user.id) throw notFound('Không tìm thấy báo cáo.');
-  if (j.status !== 'done' || !j.file || !fs.existsSync(j.file)) throw notFound('Báo cáo chưa sẵn sàng hoặc tệp đã bị dọn.');
+  if (j.status !== 'done' || !j.file || (!cfg.cloud && !fs.existsSync(j.file))) throw notFound('Báo cáo chưa sẵn sàng hoặc tệp đã bị dọn.');
+  if (cfg.cloud) return { blob: j.file, filename: `bao_cao_${j.kind}.xlsx` };
   return { path: j.file, filename: `bao_cao_${j.kind}.xlsx` };
 }
 module.exports = { requestExport, myJobs, download };

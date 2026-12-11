@@ -24,9 +24,9 @@ A.screens.scr01 = {
       ${li?`<div class="msg info">${A.icon('info',16)}<div>${esc(li)}</div></div>`:''}
       <div class="fld ${S.loginField==='email'?'invalid':''}"><label class="f" for="lg-email">Email công việc <span class="req">*</span></label><input id="lg-email" type="text" maxlength="100" placeholder="ten@congty.vn" value="${esc(S.loginEmail||'')}" autocomplete="username"></div>
       <div class="fld ${S.loginField==='pw'?'invalid':''}"><label class="f" for="lg-pw">Mật khẩu <span class="req">*</span></label><div class="pw"><input id="lg-pw" type="password" placeholder="••••••••" autocomplete="current-password" value="${esc(S.loginPw||'')}"><button type="button" data-act="togglePw" aria-label="Hiện hoặc ẩn mật khẩu">${A.icon('eye',18)}</button></div></div>
-      <div class="inl" style="justify-content:space-between;margin-bottom:14px"><label class="inl small"><input type="checkbox" id="lg-rem"> Ghi nhớ đăng nhập</label><a href="#" data-act="forgot" class="small">Quên mật khẩu?</a></div>
+      <div class="inl" style="justify-content:space-between;margin-bottom:14px"><label class="inl small"><input type="checkbox" id="lg-rem"> Ghi nhớ đăng nhập</label><a href="#" data-act="${A.mode==='managed'?'forgotManaged':'forgot'}" class="small">Quên mật khẩu?</a></div>
       <button class="btn" style="width:100%" data-act="login" id="lg-btn">Đăng nhập</button>
-      <button class="btn sec" style="width:100%;margin-top:10px" data-act="sso">${A.icon('shield',17)} Đăng nhập SSO</button>
+      ${A.mode==='managed'?'':`<button class="btn sec" style="width:100%;margin-top:10px" data-act="sso">${A.icon('shield',17)} Đăng nhập SSO</button>`}
       <div class="small muted" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line);display:flex;gap:8px">${A.icon('info',16)}<span>Phòng nghiệp vụ và quyền truy cập được gán theo tài khoản.</span></div>
       <div class="quick"><div class="small"><b>Đăng nhập nhanh (demo)</b> — mật khẩu: <span class="mono">Demo@123</span></div>
         <div class="q">${DEMO_LOGINS.concat(['u13','u12']).filter(id=>A.user(id)).map(id=>`<button type="button" data-act="quick" data-id="${id}" title="${esc(A.user(id).title)}">${esc(A.user(id).name)} • ${esc(A.user(id).roles[0]?ROLES[A.user(id).roles[0]].name:'chưa phân quyền')}</button>`).join('')}</div>

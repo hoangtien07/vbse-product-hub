@@ -67,8 +67,13 @@ const dstr=d=>d?A.toInput(d):null;
 /* ---------- Khởi động ---------- */
 A.boot=async()=>{
   let h=null; try{ const r=await fetch('/api/health',{cache:'no-store'}); if(r.ok&&(r.headers.get('content-type')||'').includes('json')) h=await r.json(); }catch(e){}
-  if(!h){ S.userId=null; A.render(); return; }
-  A.live=true; A.mode=h.authMode; A.demo=!!h.demo; A.sessionIdleMinutes=h.sessionIdleMinutes||30;
+  if(!h){
+    S.userId=null;
+    if(location.protocol==='file:') A.render();
+    else $('app').textContent='Không kết nối được với API Product Hub. Hãy thử tải lại trang.';
+    return;
+  }
+  A.live=true; A.mode=h.authMode; A.demo=!!h.demo; A.cloud=!!h.cloud; A.sessionIdleMinutes=h.sessionIdleMinutes||30;
   document.body.classList.add('live','mode-'+h.authMode); if(!h.demo) document.body.classList.add('no-demo-clock');
   if(!h.demo) document.title='VBSE Product Hub';   // bỏ nhãn "(dữ liệu minh họa)" trên tiêu đề tab khi chạy dữ liệu thật
   const st=document.createElement('style'); st.textContent='body.mode-oidc .quick,body.no-demo-clock .quick{display:none}body.no-demo-clock [data-act="advClock"]{display:none}body.mode-oidc #role-switch{display:none}.login .demo{display:none}'; document.head.appendChild(st);
@@ -98,7 +103,7 @@ function patch(){
     if(!email) return loginErr('Vui lòng nhập email công việc.','email');
     if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return loginErr('Email không đúng định dạng.','email');
     if(!pw) return loginErr('Vui lòng nhập mật khẩu.','pw');
-    if(A.mode!=='dev') return loginErr('Hệ thống đăng nhập bằng SSO. Vui lòng bấm “Đăng nhập SSO”.');
+    if(A.mode==='oidc') return loginErr('Hệ thống đăng nhập bằng SSO. Vui lòng bấm “Đăng nhập SSO”.');
     // Mật khẩu được máy chủ kiểm tra (không kiểm phía trình duyệt): cùng thông điệp dù email có tồn tại hay không, có khóa tạm sau nhiều lần sai (SCR01-V04/V05)
     try{ await api.post('/auth/login',{email,password:pw}); await enter(); }catch(e){ loginErr(e.message||'Email hoặc mật khẩu không đúng.'); }
   };
@@ -112,6 +117,35 @@ function patch(){
   A.actions.simIdleWarn=()=>{ lastActivity=Date.now()-(A.sessionIdleMinutes*60000-119000); idleWarned=false; checkIdle(); };   // lùi "lần hoạt động cuối" còn ~1 phút 59 trước hạn, để thấy cảnh báo ngay mà không phải chờ thật
 
   /* ===== Thông báo ===== */
+  const accountDialog=(title, fields, save)=>{
+    A.modal({title,body:`${fields}<div id="account-error" class="small" role="alert"></div>`,
+      foot:'<button class="btn sec" data-act="closeModal">Hủy</button><button class="btn" id="account-save">Lưu</button>'});
+    const button=$('account-save');
+    button.onclick=async()=>{
+      button.disabled=true;
+      try{ await save(); }
+      catch(e){ const error=$('account-error'); if(error) error.textContent=e.message; }
+      finally{ button.disabled=false; }
+    };
+  };
+  const field=(id,label,type='text',autocomplete='off')=>`<div class="fld"><label class="f" for="${id}">${label}</label><input id="${id}" type="${type}" autocomplete="${autocomplete}" required></div>`;
+  const pass=field('account-password','Mật khẩu mới (ít nhất 12 ký tự)','password','new-password');
+  A.actions.changePassword=()=>accountDialog('Đổi mật khẩu',field('account-current','Mật khẩu hiện tại','password','current-password')+pass,async()=>{
+    await api.post('/auth/change-password',{currentPassword:$('account-current').value,password:$('account-password').value});
+    A.closeModal(); await A.actions.logout(); toast('Đã đổi mật khẩu. Vui lòng đăng nhập lại.','ok');
+  });
+  A.actions.createAccount=()=>accountDialog('Tạo người dùng',field('account-name','Họ tên')+field('account-email','Email','email')+field('account-hr','Mã nhân sự')+
+    `<div class="fld"><label class="f" for="account-dept">Phòng</label><select id="account-dept">${Object.entries(DEPTS).map(([code,dept])=>`<option value="${code}">${A.esc(dept.name)}</option>`).join('')}<option value="IT">IT</option></select></div>`+pass,async()=>{
+    const result=await api.post('/users',{name:$('account-name').value,email:$('account-email').value,hr:$('account-hr').value,dept:$('account-dept').value,password:$('account-password').value});
+    A.closeModal(); await A.refresh(); S.s13.sel=result.id; A.rerender(); toast('Đã tạo tài khoản. Vui lòng cấp vai trò.','ok');
+  });
+  A.actions.resetPassword=el=>accountDialog('Đặt lại mật khẩu',pass,async()=>{
+    await api.put(`/users/${el.dataset.id}/password`,{password:$('account-password').value});
+    A.closeModal(); toast('Đã đặt lại mật khẩu và thu hồi các phiên hiện tại.','ok');
+  });
+  A.actions.accountStatus=el=>act(()=>api.put(`/users/${el.dataset.id}/status`,{status:el.dataset.status}),'Đã cập nhật trạng thái tài khoản.');
+  A.actions.forgotManaged=()=>A.modal({title:'Quên mật khẩu',body:'Liên hệ IT để được đặt lại mật khẩu.',foot:'<button class="btn sec" data-act="closeModal">Đóng</button>'});
+
   A.actions.readAll=()=>act(()=>api.post('/notifications/read-all'));
   const _open=A.openNotif;
   A.openNotif=id=>{ api.post('/notifications/'+id+'/open').catch(()=>{}); S.read[S.userId+id]=1; _open(id); };
@@ -196,12 +230,21 @@ function patch(){
   A.actions.s7Feat=el=>{ const p=A.prod(el.dataset.id); act(()=>api.put(`/products/${p.id}/featured`,{on:!p.featured}),p.featured?'Đã bỏ khỏi sản phẩm tiêu biểu.':'Đã chọn là sản phẩm tiêu biểu.'); };
   // Tài liệu: tải lên thật; tên chứa "virus"/"malware" hoặc chuỗi EICAR bị máy chủ cách ly
   const b64=buf=>{ let s=''; const u=new Uint8Array(buf); for(let i=0;i<u.length;i+=0x8000) s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(s); };
+  async function uploadPayload(contentBase64){
+    const partSize=2*1024*1024;
+    if(!A.cloud||contentBase64.length<=partSize) return {contentBase64};
+    const upload=crypto.randomUUID(), chunks=Math.ceil(contentBase64.length/partSize);
+    for(let index=0;index<chunks;index++){
+      await api.post('/uploads/chunk',{upload,index,contentBase64:contentBase64.slice(index*partSize,(index+1)*partSize)});
+    }
+    return {upload,chunks};
+  }
   async function uploadDoc(name,sec,content){
     const d=S.draft; if(d.editOf){ toast('Bản sửa sản phẩm đang công bố dùng lại tài liệu hiện có; chưa đính kèm tài liệu mới ở bước này.','err'); return; }
     if(busy) return; busy=true;
     try{
       if(d.isNew&&!(await saveDraft(d,true))) return;
-      const r=await api.post(`/products/${d.id}/files`,{name,security:sec,contentBase64:content});
+      const r=await api.post(`/products/${d.id}/files`,{name,security:sec,...await uploadPayload(content)});
       await A.refresh(); syncFromServer(d); S.dirty=true; S.s7.touched.docs=1; $('s7-body').innerHTML=X.stepBody(S.draft,5); X.refreshForm();
       if(r.scan==='infected') toast('Phát hiện mã độc — tệp bị cách ly, không tính là tài liệu hợp lệ.','err'); else toast(`Đã tải lên “${r.name}”, kết quả quét: an toàn.`,'ok');
     }catch(e){ A.fail(e); } finally{ busy=false; }
@@ -333,7 +376,7 @@ function patch(){
   async function validateImport(name,content){
     const s=S.s11; s.err=null; s.info=null;
     try{
-      const r=await api.post('/imports/validate',{template:s.tpl,filename:name,contentBase64:content,rule:s.rule});
+      const r=await api.post('/imports/validate',{template:s.tpl,filename:name,...await uploadPayload(content),rule:s.rule});
       if(r.duplicateOf){ s.info=r.message; return A.rerender(); }
       const me=A.me(); const dept=s.dept||me.scope.filter(x=>DEPTS[x])[0];
       s.file={name,size:Math.round(content.length*0.75),real:true};

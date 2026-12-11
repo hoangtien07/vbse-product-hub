@@ -9,7 +9,7 @@ const clock = require('./clock');
 const db = require('./db');
 const log = require('./log');
 
-const enabled = cfg.dbFile !== ':memory:';
+const enabled = !cfg.cloud && cfg.dbFile !== ':memory:';
 const dir = enabled ? path.join(path.dirname(cfg.dbFile), 'backups') : null;
 const base = enabled ? path.basename(cfg.dbFile).replace(/\.db$/, '') : null;
 const KEEP_DAYS = Number(process.env.BACKUP_KEEP_DAYS || 30);

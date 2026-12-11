@@ -1,0 +1,14 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "outputDirectory": "site",
+  "functions": {
+    "api/*.js": {
+      "includeFiles": "backend/src/postgres-worker.js",
+      "maxDuration": 60
+    }
+  },
+  "crons": [
+    { "path": "/api/cron", "schedule": "* * * * *" }
+  ]
+}

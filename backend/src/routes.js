@@ -2,6 +2,7 @@
 const db = require('./db');
 const cfg = require('./config');
 const auth = require('./auth');
+const accounts = require('./accounts');
 const rbac = require('./rbac');
 const products = require('./domain/products');
 const stock = require('./domain/stock');
@@ -14,6 +15,7 @@ const files = require('./domain/files');
 const jobs = require('./jobs');
 const snapshot = require('./domain/snapshot');
 const clock = require('./clock');
+const { timingSafeEqual } = require('node:crypto');
 const { HttpError, forbidden } = require('./util');
 
 // [method, path, handler, opts]. opts.public = không cần đăng nhập; handler trả object (JSON) hoặc {__raw:{status,headers,body}}
@@ -22,7 +24,10 @@ const route = (m, p, h, o = {}) => R.push({ m, h, o, keys: [], re: new RegExp('^
 const notIT = u => { if (u.hasRole('it')) throw forbidden('Tài khoản quản trị IT không xem dữ liệu nghiệp vụ.'); };
 
 /* ----- Hệ thống & xác thực ----- */
-route('GET', '/api/health', () => ({ ok: true, time: require('./clock').now().toISOString(), authMode: cfg.authMode, demo: cfg.authMode === 'dev' && !!process.env.APP_NOW, sessionIdleMinutes: cfg.sessionIdleMs / 60000 }), { public: true });
+route('GET', '/api/health', () => {
+  if (cfg.cloud) db.get('SELECT 1 FROM users LIMIT 1');
+  return { ok: true, time: clock.now().toISOString(), authMode: cfg.authMode, demo: cfg.authMode === 'dev' && !!process.env.APP_NOW, sessionIdleMinutes: cfg.sessionIdleMs / 60000, cloud: cfg.cloud };
+}, { public: true });
 route('GET', '/api/auth/config', () => ({ mode: cfg.authMode, loginUrl: cfg.authMode === 'oidc' ? '/api/auth/login' : null }), { public: true });
 route('GET', '/api/auth/login', async () => ({ __raw: { status: 302, headers: { location: await auth.startLogin() } } }), { public: true });
 route('GET', '/api/auth/callback', async c => {
@@ -31,9 +36,23 @@ route('GET', '/api/auth/callback', async c => {
   return { __raw: { status: 302, headers: { location: cfg.oidc.postLoginUrl, 'set-cookie': auth.cookieHeader(token, cfg.sessionAbsMs / 1000) } } };
 }, { public: true });
 route('POST', '/api/auth/dev-login', c => { const t = auth.devLogin(c.body.userId || c.body.email, c.ip); return { __raw: { status: 200, headers: { 'set-cookie': auth.cookieHeader(t, cfg.sessionAbsMs / 1000) }, json: { ok: true } } }; }, { public: true });
-route('POST', '/api/auth/login', c => { const t = auth.passwordLogin(c.body.email, c.body.password, c.ip); return { __raw: { status: 200, headers: { 'set-cookie': auth.cookieHeader(t, cfg.sessionAbsMs / 1000) }, json: { ok: true } } }; }, { public: true });
+route('POST', '/api/auth/login', c => {
+  if (cfg.authMode === 'managed' && c.req.headers['x-requested-with'] !== 'XMLHttpRequest') throw forbidden();
+  const token = auth.passwordLogin(c.body.email, c.body.password, c.ip);
+  return { __raw: { status: 200, headers: { 'set-cookie': auth.cookieHeader(token, cfg.sessionAbsMs / 1000) }, json: { ok: true } } };
+}, { public: true });
 route('POST', '/api/auth/logout', c => { auth.destroySession(c.req); require('./domain/audit').log(c.user.id, 'Đăng xuất', c.user.name); return { __raw: { status: 200, headers: { 'set-cookie': auth.cookieHeader('', 0) }, json: { ok: true } } }; });
 route('GET', '/api/me', c => rbac.publicUser(c.user));
+const managed = () => { if (cfg.authMode !== 'managed') throw new HttpError(404, 'Không tìm thấy.'); };
+route('POST', '/api/auth/change-password', c => {
+  managed();
+  return accounts.updatePassword(c.user, c.user.id, c.body.password, c.body.currentPassword);
+});
+route('POST', '/api/users', c => { managed(); return accounts.create(c.user, c.body); });
+route('PUT', '/api/users/:id/password', c => {
+  managed();
+  return accounts.updatePassword(c.user, c.params.id, c.body.password, c.body.currentPassword);
+});
 
 /* ----- Sản phẩm (SCR02–SCR05, SCR07) ----- */
 route('GET', '/api/products', c => { notIT(c.user); return products.list(c.user, c.query); });
@@ -49,9 +68,20 @@ route('POST', '/api/products/:id/clone', c => products.clone(c.user, c.params.id
 route('POST', '/api/products/:id/pause', c => products.pause(c.user, c.params.id, c.body.reason));
 route('POST', '/api/products/:id/restore-request', c => products.requestRestore(c.user, c.params.id, c.body.reason));
 route('PUT', '/api/products/:id/featured', c => products.setFeatured(c.user, c.params.id, !!c.body.on));
-route('POST', '/api/products/:id/files', async c => files.upload(c.user, c.params.id, c.body));
+route('POST', '/api/uploads/chunk', c => {
+  if (!cfg.cloud || (!c.user.hasRole('entry') && !c.user.can('import'))) throw forbidden();
+  return require('./cloud-files').saveChunk(c.user, c.body);
+});
+route('POST', '/api/products/:id/files', c => {
+  const upload = body => files.upload(c.user, c.params.id, body);
+  return cfg.cloud ? require('./cloud-files').withUpload(c.user, c.body, 20 * 1048576, upload) : upload(c.body);
+});
 route('DELETE', '/api/products/:id/files/:fid', c => { products.detachFile(c.user, c.params.id, c.params.fid); return { ok: true }; });
-route('GET', '/api/files/:id', c => { const f = files.download(c.user, c.params.id); return { __raw: { status: 200, file: f.path, filename: f.name } }; });
+route('GET', '/api/files/:id', async c => {
+  const f = files.download(c.user, c.params.id);
+  const stream = f.blob ? await require('./cloud-files').read(f.blob) : undefined;
+  return { __raw: { status: 200, file: f.path, stream, filename: f.name } };
+});
 
 /* ----- Nguồn hàng & giữ chỗ (SCR09) ----- */
 const needStock = u => { if (!(u.hasRole('stock', 'checker', 'approver', 'lead') || u.can('reserve') || u.can('stockDetail'))) throw forbidden(); };
@@ -81,7 +111,10 @@ route('POST', '/api/commission/calculate', c => { notIT(c.user); return policies
 route('GET', '/api/commission/results', c => ({ items: policies.savedResults(c.user) }));
 
 /* ----- Nhập Excel (SCR11) ----- */
-route('POST', '/api/imports/validate', c => imports.validate(c.user, c.body));
+route('POST', '/api/imports/validate', c => {
+  const validate = body => imports.validate(c.user, body);
+  return cfg.cloud ? require('./cloud-files').withUpload(c.user, c.body, 5 * 1048576, validate) : validate(c.body);
+});
 route('POST', '/api/imports/:id/commit', c => imports.commit(c.user, c.params.id, c.body));
 route('POST', '/api/imports/:id/cancel', c => imports.cancel(c.user, c.params.id));
 route('POST', '/api/imports/:id/undo', c => imports.undo(c.user, c.params.id));
@@ -91,13 +124,17 @@ route('GET', '/api/imports', c => ({ items: imports.batches(c.user) }));
 route('GET', '/api/reports/overview', c => admin.report(c.user));
 route('GET', '/api/reports/products.csv', c => ({ __raw: { status: 200, csv: admin.reportCsv(c.user), filename: 'bao_cao_san_pham.csv' } }));
 route('GET', '/api/reports/:kind', c => admin.reportKind(c.user, c.params.kind, c.query));
-route('GET', '/api/reports/:kind/export.xlsx', c => {
-  const r = exportsJob.requestExport(c.user, c.params.kind, c.query);
+route('GET', '/api/reports/:kind/export.xlsx', async c => {
+  const r = await exportsJob.requestExport(c.user, c.params.kind, c.query);
   if (r.sync) return { __raw: { status: 200, buffer: r.buffer, filename: `bao_cao_${c.params.kind}.xlsx` } };
   return { queued: true, jobId: r.jobId };
 });
 route('GET', '/api/exports', c => ({ items: exportsJob.myJobs(c.user) }));
-route('GET', '/api/exports/:id/download', c => { const f = exportsJob.download(c.user, c.params.id); return { __raw: { status: 200, file: f.path, filename: f.filename } }; });
+route('GET', '/api/exports/:id/download', async c => {
+  const f = exportsJob.download(c.user, c.params.id);
+  const stream = f.blob ? await require('./cloud-files').read(f.blob) : undefined;
+  return { __raw: { status: 200, file: f.path, stream, filename: f.filename } };
+});
 route('GET', '/api/catalog/groups', c => admin.listGroups(c.user));
 route('PUT', '/api/catalog/groups/:code', c => admin.setGroupActive(c.user, c.params.code, !!c.body.active));
 route('GET', '/api/catalog/:kind', c => admin.listCatalog(c.params.kind));
@@ -123,6 +160,15 @@ route('POST', '/api/dev/advance-day', c => {
   return { now: process.env.APP_NOW, jobs: jobs.tick() };
 });
 route('POST', '/api/admin/run-jobs', c => { if (!c.user.hasRole('it')) throw forbidden(); return jobs.tick(); });
+route('GET', '/api/cron', async c => {
+  const secret = process.env.CRON_SECRET;
+  const expected = Buffer.from('Bearer ' + (secret || ''));
+  const actual = Buffer.from(c.req.headers.authorization || '');
+  if (!cfg.cloud || !secret || actual.length !== expected.length || !timingSafeEqual(actual, expected)) throw forbidden();
+  const result = db.tx(() => jobs.tick());
+  if (new Date().getUTCMinutes() === 0) await require('./cloud-files').cleanStaging();
+  return result;
+}, { public: true });
 
 module.exports = { match(method, pathname) {
   for (const r of R) { if (r.m !== method) continue; const m = r.re.exec(pathname); if (m) return { r, params: Object.fromEntries(r.names.map((n, i) => [n, decodeURIComponent(m[i + 1])])) }; }

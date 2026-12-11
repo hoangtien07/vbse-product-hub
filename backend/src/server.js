@@ -3,6 +3,7 @@ const http = require('node:http');
 const https = require('node:https');
 const fs = require('node:fs');
 const path = require('node:path');
+const { pipeline } = require('node:stream/promises');
 const cfg = require('./config');
 const db = require('./db');
 const auth = require('./auth');
@@ -41,6 +42,10 @@ async function handleApi(req, res, url) {
   const out = await m.r.h(ctx);
   const raw = out && out.__raw;
   if (!raw) return send(res, 200, out);
+  if (raw.stream) {
+    res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(raw.filename)}`, 'cache-control': 'no-store' });
+    return pipeline(raw.stream, res);
+  }
   if (raw.file) { const buf = fs.readFileSync(raw.file); res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(raw.filename)}`, 'cache-control': 'no-store' }); return res.end(buf); }
   if (raw.buffer) { res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(raw.filename)}`, 'cache-control': 'no-store' }); return res.end(raw.buffer); }
   if (raw.csv != null) { res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${raw.filename}"` }); return res.end(raw.csv); }
@@ -56,13 +61,14 @@ function serveStatic(req, res, url) {
     res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream' }); fs.createReadStream(file).pipe(res); });
 }
 function requestListener(req, res) {
-  (async () => {
+  return (async () => {
     const t0 = Date.now();
     secHeaders(res); const url = new URL(req.url, 'http://x'); cors(req, res);
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
     res.on('finish', () => { if (url.pathname.startsWith('/api/')) log.info(req.method, url.pathname, res.statusCode, (Date.now() - t0) + 'ms'); });
     try { if (url.pathname.startsWith('/api/')) await handleApi(req, res, url); else serveStatic(req, res, url); }
     catch (e) {
+      if (res.headersSent) { res.destroy(e); return; }
       if (e instanceof HttpError) { log.warn(req.method, url.pathname, e.status, e.message); return send(res, e.status, { error: e.message, ...e.extra }); }
       if (/UNIQUE|CHECK constraint|FOREIGN KEY/.test(String(e.message))) { log.error(req.method, url.pathname, '409', e.message); return send(res, 409, { error: 'Dữ liệu xung đột hoặc vi phạm ràng buộc.' }); }
       console.error('[error]', req.method, url.pathname, e); log.error(req.method, url.pathname, '500', e.message, e.stack || ''); send(res, 500, { error: 'Lỗi hệ thống.' });
@@ -89,4 +95,4 @@ if (require.main === module) {
   srv.listen(cfg.port, () => { console.log(`Product Hub API: ${scheme}://localhost:${cfg.port}  (AUTH_MODE=${cfg.authMode}, DB=${cfg.dbFile})`); if (cfg.authMode === 'dev') console.warn('CẢNH BÁO: đang bật đăng nhập giả lập (dev). Không dùng trên môi trường thật.'); log.info('[server] khởi động', scheme, 'DB=' + cfg.dbFile); jobs.start(); });
   for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { log.info('[server] dừng theo tín hiệu', s); srv.close(); db.close(); process.exit(0); });
 }
-module.exports = { create };
+module.exports = { create, requestListener };

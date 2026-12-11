@@ -6,11 +6,12 @@ const path = require('node:path');
 const cfg = require('./config');
 const clock = require('./clock');
 
-const enabled = cfg.dbFile !== ':memory:';
+const enabled = !cfg.cloud && cfg.dbFile !== ':memory:';
 const dir = enabled ? path.join(path.dirname(cfg.dbFile), 'logs') : null;
 if (enabled) fs.mkdirSync(dir, { recursive: true });
 
 function write(level, parts) {
+  if (cfg.cloud) return console.log(level, ...parts);
   if (!enabled) return;
   const now = clock.now();
   const file = path.join(dir, `app-${now.toISOString().slice(0, 10)}.log`);

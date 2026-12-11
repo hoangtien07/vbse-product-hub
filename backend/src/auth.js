@@ -5,6 +5,7 @@ const db = require('./db');
 const clock = require('./clock');
 const rbac = require('./rbac');
 const audit = require('./domain/audit');
+const accounts = require('./accounts');
 const { HttpError } = require('./util');
 
 const COOKIE = 'ph_sid';
@@ -109,16 +110,22 @@ const DEMO_PASSWORD = 'Demo@123';
 const MSG_BAD_CREDENTIALS = 'Email hoặc mật khẩu không đúng.';
 const MSG_LOCKED = 'Tài khoản tạm khóa do nhập sai nhiều lần. Vui lòng thử lại sau 15 phút hoặc liên hệ IT.';
 function passwordLogin(email, password, ip) {
-  if (cfg.authMode !== 'dev') throw new HttpError(404, 'Không tìm thấy.');
+  if (!['dev', 'managed'].includes(cfg.authMode)) throw new HttpError(404, 'Không tìm thấy.');
+  const result = db.tx(() => verifyLogin(email, password, ip));
+  if (result instanceof HttpError) throw result;
+  return result;
+}
+function verifyLogin(email, password, ip) {
   const u = db.get('SELECT * FROM users WHERE lower(email)=lower(?)', String(email || '').trim());
   const now = clock.now();
   if (u && u.locked_until && new Date(u.locked_until) > now) {
     audit.log(u.id, 'Đăng nhập bị chặn', u.name, '—', '—', 'Tài khoản đang tạm khóa do nhập sai mật khẩu nhiều lần');
-    throw new HttpError(403, MSG_LOCKED);
+    return new HttpError(403, MSG_LOCKED);
   }
-  if (u && u.status === 'active' && password === DEMO_PASSWORD) {
+  const valid = cfg.authMode === 'managed' ? accounts.verify(password, u?.password_hash) : password === DEMO_PASSWORD;
+  if (u && u.status === 'active' && valid) {
     if (u.login_fail_count) db.run('UPDATE users SET login_fail_count=0, login_fail_at=NULL, locked_until=NULL WHERE id=?', u.id);
-    const token = createSession(u.id, 'dev', ip); audit.log(u.id, 'Đăng nhập', u.name, '—', 'Mật khẩu nội bộ', ip || ''); return token;
+    const token = createSession(u.id, cfg.authMode, ip); audit.log(u.id, 'Đăng nhập', u.name, '—', 'Mật khẩu nội bộ', ip || ''); return token;
   }
   if (u) {
     const windowMs = cfg.biz.loginWindowMinutes * 60e3;
@@ -129,13 +136,13 @@ function passwordLogin(email, password, ip) {
       const until = clock.iso(new Date(+now + cfg.biz.loginLockMinutes * 60e3));
       db.run('UPDATE users SET login_fail_count=?, login_fail_at=?, locked_until=? WHERE id=?', count, failAt, until, u.id);
       audit.log(u.id, 'Khóa tạm tài khoản', u.name, 'Hoạt động', 'Tạm khóa', `Sai mật khẩu ${count} lần trong ${cfg.biz.loginWindowMinutes} phút`);
-      throw new HttpError(403, MSG_LOCKED);
+      return new HttpError(403, MSG_LOCKED);
     }
     db.run('UPDATE users SET login_fail_count=?, login_fail_at=? WHERE id=?', count, failAt, u.id);
     audit.log(u.id, 'Đăng nhập thất bại', u.name, '—', '—', `Sai mật khẩu (lần ${count}/${cfg.biz.loginMaxFails})`);
   } else {
     audit.log(null, 'Đăng nhập thất bại', String(email || '').trim() || '(không rõ)', '—', '—', 'Email không tồn tại hoặc sai mật khẩu');
   }
-  throw new HttpError(401, MSG_BAD_CREDENTIALS);
+  return new HttpError(401, MSG_BAD_CREDENTIALS);
 }
 module.exports = { COOKIE, cookieHeader, authenticate, destroySession, destroyUserSessions, startLogin, finishLogin, devLogin, passwordLogin, createSession };

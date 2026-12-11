@@ -24,6 +24,23 @@ async function upload(user, productId, { name, security, contentBase64 }) {
   if (!['public', 'internal', 'restricted'].includes(security)) throw bad('Mức bảo mật không hợp lệ.');
   const p = products.getRow(productId); if (!p || !user.inScope(p.dept) || !user.hasRole('entry')) throw forbidden();
   const id = 'f-' + crypto.randomBytes(6).toString('hex'); const sha = crypto.createHash('sha256').update(buf).digest('hex');
+  if (cfg.cloud) {
+    const store = require('../cloud-files');
+    const blobPath = `documents/${id}.${ext}`;
+    const file = { id, name: path.basename(name), security, scan: await scan(blobPath, buf, name) };
+    if (file.scan === 'ok') await store.save(blobPath, buf);
+    try {
+      db.tx(() => {
+        db.run('INSERT INTO files(id,product_id,name,security,size,sha256,scan,version,uploaded_by,at) VALUES(?,?,?,?,?,?,?,?,?,?)', id, productId, file.name, security, buf.length, sha, file.scan, 'v1', user.id, clock.iso(clock.now()));
+        products.attachFile(user, productId, file);
+        audit.log(user.id, 'Tải tài liệu', productId, '—', file.name, `${security} • ${file.scan}`);
+      });
+    } catch (error) {
+      if (file.scan === 'ok') await store.remove(blobPath).catch(() => {});
+      throw error;
+    }
+    return file;
+  }
   fs.mkdirSync(cfg.storageDir, { recursive: true }); const dest = path.join(cfg.storageDir, id + '.' + ext); fs.writeFileSync(dest, buf, { mode: 0o640 });
   const f = { id, name: path.basename(name), security, scan: 'pending' };
   db.run('INSERT INTO files(id,product_id,name,security,size,sha256,scan,version,uploaded_by,at) VALUES(?,?,?,?,?,?,?,?,?,?)', id, productId, f.name, security, buf.length, sha, 'pending', 'v1', user.id, clock.iso(clock.now()));
@@ -41,6 +58,7 @@ function download(user, fileId) {
   if (f.scan !== 'ok') throw forbidden('Tệp chưa qua kiểm tra an toàn.');
   if (f.security === 'restricted' && !user.can('restricted')) throw forbidden('Bạn chưa được cấp quyền xem tài liệu hạn chế.');
   const ext = f.name.split('.').pop().toLowerCase(); audit.log(user.id, 'Tải xuống tài liệu', f.product_id, '—', f.name, f.security);
+  if (cfg.cloud) return { name: f.name, blob: `documents/${f.id}.${ext}` };
   return { name: f.name, path: path.join(cfg.storageDir, f.id + '.' + ext) };
 }
 module.exports = { upload, download };
