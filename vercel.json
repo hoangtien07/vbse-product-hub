@@ -2,6 +2,9 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "outputDirectory": "site",
+  "rewrites": [
+    { "source": "/api/:apiPath+", "destination": "/api/router?__productHubPath=:apiPath+" }
+  ],
   "functions": {
     "api/*.js": {
       "includeFiles": "backend/src/postgres-worker.js",
