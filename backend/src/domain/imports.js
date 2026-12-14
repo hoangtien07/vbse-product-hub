@@ -71,14 +71,26 @@ function validate(user, { template, filename, contentBase64, rule }) {
   if (!/\.xlsx$/i.test(filename || '')) throw bad('Tệp không đúng mẫu. Vui lòng tải mẫu mới.');
   const buf = Buffer.from(contentBase64 || '', 'base64'); if (!buf.length) throw bad('Thiếu nội dung tệp.'); if (buf.length > MAX_BYTES) throw bad('Tệp vượt giới hạn 5 MB. Vui lòng chia nhỏ.');
   const sha = crypto.createHash('sha256').update(buf).digest('hex');
-  const prev = db.get('SELECT id,status FROM import_batches WHERE template=? AND sha256=? AND user_id=?', template, sha, user.id);
-  if (prev && prev.status !== 'cancelled') return { duplicateOf: prev.id, message: `Đợt ${prev.id} đã được xử lý trước đó với cùng tệp; chạy lại không nhân đôi dữ liệu.` };
-  let sheet; try { sheet = readSheet(buf); } catch (e) { throw bad(e.message); }
-  const hdr = (sheet.rows[0] && sheet.rows[0][0]) || ''; const tag = template === 'san_pham' ? 'MAU-SP' : 'MAU-LO'; if (!String(hdr).includes(tag)) throw bad(`Tệp không đúng mẫu ${tag} phiên bản 1. Vui lòng tải mẫu mới.`);
-  const r = validateRows(user, template, sheet, rule);
-  const id = `IMP-${clock.now().getFullYear()}-${String(clock.now().getMonth() + 1).padStart(2, '0')}-${String(db.nextSeq('import')).padStart(3, '0')}`;
-  db.run('INSERT INTO import_batches(id,template,filename,sha256,user_id,at,total,valid,errors,status,rows) VALUES(?,?,?,?,?,?,?,?,?,?,?)', id, template, filename, sha, user.id, clock.iso(clock.now()), r.total, r.valid.length, JSON.stringify([...r.errors, ...r.dups.map(d => ({ row: d.row, value: d.value, message: d.message, hint: d.hint, duplicate: true }))]), 'validated', JSON.stringify({ valid: r.valid, dups: r.dups.map(d => d.item) }));
-  return { batchId: id, total: r.total, valid: r.valid.length, errors: r.errors, duplicates: r.dups.map(({ item, ...x }) => x), preview: r.valid.slice(0, 20) };
+  return db.tx(() => {
+    const prev = db.get('SELECT id,status,created FROM import_batches WHERE template=? AND sha256=? AND user_id=?', template, sha, user.id);
+    if (prev && (prev.status !== 'cancelled' || prev.created > 0)) return { duplicateOf: prev.id, message: `Đợt ${prev.id} đã được xử lý trước đó với cùng tệp; chạy lại không nhân đôi dữ liệu.` };
+    let sheet; try { sheet = readSheet(buf); } catch (e) { throw bad(e.message); }
+    const hdr = (sheet.rows[0] && sheet.rows[0][0]) || '';
+    const tag = template === 'san_pham' ? 'MAU-SP' : 'MAU-LO';
+    if (!String(hdr).includes(tag)) throw bad(`Tệp không đúng mẫu ${tag} phiên bản 1. Vui lòng tải mẫu mới.`);
+    const r = validateRows(user, template, sheet, rule);
+    const now = clock.now();
+    const id = `IMP-${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(db.nextSeq('import')).padStart(3, '0')}`;
+    const errors = [...r.errors, ...r.dups.map(d => ({ row: d.row, value: d.value, message: d.message, hint: d.hint, duplicate: true }))];
+    db.run(`INSERT INTO import_batches(id,template,filename,sha256,user_id,at,total,valid,errors,status,rows)
+      VALUES(?,?,?,?,?,?,?,?,?,'validated',?)
+      ON CONFLICT(template,sha256,user_id) DO UPDATE SET id=excluded.id, filename=excluded.filename,
+        at=excluded.at, total=excluded.total, valid=excluded.valid, errors=excluded.errors,
+        status=excluded.status, rows=excluded.rows`,
+    id, template, filename, sha, user.id, clock.iso(now), r.total, r.valid.length, JSON.stringify(errors),
+    JSON.stringify({ valid: r.valid, dups: r.dups.map(d => d.item) }));
+    return { batchId: id, total: r.total, valid: r.valid.length, errors: r.errors, duplicates: r.dups.map(({ item, ...x }) => x), preview: r.valid.slice(0, 20) };
+  });
 }
 function commit(user, batchId, { rule }) {
   if (!['skip', 'newdraft'].includes(rule)) throw bad('Chọn quy tắc trùng mã: skip | newdraft.');
@@ -98,7 +110,15 @@ function commit(user, batchId, { rule }) {
     return { batchId, created, skipped: rule === 'skip' ? dups.length : 0, errors: jparse(b.errors, []).filter(e => !e.duplicate).length, ids };
   });
 }
-function cancel(user, batchId) { const b = db.get('SELECT * FROM import_batches WHERE id=? AND user_id=?', batchId, user.id); if (!b) throw notFound(); if (b.status !== 'validated') throw conflict('Chỉ hủy được đợt chưa xác nhận.'); db.run("UPDATE import_batches SET status='cancelled' WHERE id=?", batchId); return { ok: true }; }
+function cancel(user, batchId) {
+  return db.tx(() => {
+    const b = db.get('SELECT status FROM import_batches WHERE id=? AND user_id=?', batchId, user.id);
+    if (!b) throw notFound();
+    if (b.status !== 'validated') throw conflict('Chỉ hủy được đợt chưa xác nhận.');
+    db.run("UPDATE import_batches SET status='cancelled' WHERE id=?", batchId);
+    return { ok: true };
+  });
+}
 // Hoàn tác bằng đợt điều chỉnh: hủy nháp (không xóa), chỉ khi dữ liệu chưa gửi duyệt (BR06)
 function undo(user, batchId) {
   return db.tx(() => { const b = db.get('SELECT * FROM import_batches WHERE id=? AND user_id=?', batchId, user.id); if (!b) throw notFound(); if (b.status === 'undone') return { adjustmentId: b.undone_by, already: true }; if (b.status !== 'committed') throw conflict('Đợt chưa được xác nhận.');

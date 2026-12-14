@@ -186,10 +186,17 @@ test('thông báo: bắt buộc không tắt được, mỗi sự kiện một t
 });
 test('nhập Excel: kiểm tra từng dòng, chặn công thức, chống nhập trùng, tạo nháp, hoàn tác', async () => {
   const u1 = await T.as('u1'); assert.equal((await (await T.as('u6')).post('/api/imports/validate', { template: 'san_pham', filename: 'a.xlsx', contentBase64: 'AA==' })).status, 403);
-  const f = await u1.post('/api/imports/validate', { template: 'san_pham', filename: 'mau.xlsx', contentBase64: fx('san_pham_mau.xlsx') }); assert.equal(f.status, 200, JSON.stringify(f.data));
+  const upload = { template: 'san_pham', filename: 'mau.xlsx', contentBase64: fx('san_pham_mau.xlsx') };
+  const initial = await u1.post('/api/imports/validate', upload);
+  assert.equal(initial.status, 200, JSON.stringify(initial.data));
+  assert.equal((await u1.post(`/api/imports/${initial.data.batchId}/cancel`)).status, 200);
+  const f = await u1.post('/api/imports/validate', upload);
+  assert.equal(f.status, 200, JSON.stringify(f.data));
+  assert.notEqual(f.data.batchId, initial.data.batchId);
+  assert.equal((await u1.post(`/api/imports/${initial.data.batchId}/commit`, { rule: 'skip' })).status, 404);
   assert.equal(f.data.total, 11); assert.equal(f.data.valid, 8); assert.equal(f.data.errors.length, 3);
   assert.ok(f.data.errors.some(e => /ngoài phạm vi/.test(e.message))); assert.ok(f.data.errors.some(e => e.row === 13 && /Rủi ro chính/.test(e.message)));
-  assert.equal((await u1.post('/api/imports/validate', { template: 'san_pham', filename: 'mau.xlsx', contentBase64: fx('san_pham_mau.xlsx') })).data.duplicateOf, f.data.batchId);
+  assert.equal((await u1.post('/api/imports/validate', upload)).data.duplicateOf, f.data.batchId);
   const formula = await u1.post('/api/imports/validate', { template: 'san_pham', filename: 'ct.xlsx', contentBase64: fx('san_pham_cong_thuc.xlsx') }); assert.equal(formula.status, 400); assert.match(formula.data.error, /công thức/);
   assert.match(formula.data.error, /Dòng \d+, cột [A-Z]+/, 'SCR11-AC03: lỗi công thức phải báo đúng dòng/cột, không chỉ đếm số ô');
   const before = db.get("SELECT COUNT(*) c FROM products WHERE state='draft'").c;
