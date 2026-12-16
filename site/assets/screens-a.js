@@ -96,6 +96,8 @@ A.actions.openProd = el => A.go('scr04',el.dataset.id);
 A.f3Default = () => ({q:'',depts:[],term:'all',dist:'active',aud:[],sort:'updated',page:1,withDraft:false});
 S.f3 = A.f3Default();
 const DIST_OPTS=['Đang bán','Chưa mở bán','Tạm dừng','Đóng bán'];
+// Dựng các bộ lọc danh mục từ cấu hình và quyền hiện tại. Giá trị bộ lọc được lưu trong trạng thái màn
+// hình để giữ khi vẽ lại.
 function f3Filter(){
   const f=S.f3; const q=A.norm(f.q.replace(/[^\p{L}\p{N}\s-]/gu,' ')).trim();     // V03: bỏ ký tự đặc biệt
   let l=A.visibleProducts({drafts:f.withDraft&&A.hasRole('entry')}).filter(p=>p.state==='published'||(f.withDraft&&A.inScope(p.dept)));
@@ -385,6 +387,7 @@ A.screens.scr06 = {
  }
 };
 function convTxt(v,u){ const x=parseFloat(String(v).replace(/\./g,'').replace(',','.')); if(!isFinite(x)||x<=0) return 'Quy đổi: —'; return `= ${A.num(Math.round(x*UMULT[u]))} đồng`; }
+// Trình bày kết quả, chính sách đã áp dụng và chi tiết theo bậc nếu công thức trả về các dòng phân tích.
 function resultCard(r){
   const inc=r.incentive;
   return `<div class="card" style="border:2px solid var(--navy)"><div class="card-h"><h3>Kết quả</h3><span class="grow"></span><span class="chip amber">DỰ KIẾN – không phải khoản phải trả</span></div>

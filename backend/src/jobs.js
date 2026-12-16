@@ -9,6 +9,8 @@ const products = require('./domain/products');
 const backup = require('./backup');
 const { jparse, fmtDate } = require('./util');
 
+// Xử lý các mốc đến hạn dựa trên trạng thái hiện tại. Cùng luồng này được gọi từ timer local, cron và thao
+// tác quản trị.
 function tick() {
   const out = { reservationsExpired: 0, productsPublished: 0, changesApplied: 0, policiesPublished: 0, rolesRevoked: 0, warned: 0 };
   const now = clock.now(), iso = clock.iso(now);

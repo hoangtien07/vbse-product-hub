@@ -5,6 +5,8 @@ const clock = require('./clock');
 const audit = require('./domain/audit');
 const { bad, forbidden, conflict, notFound } = require('./util');
 
+// Mật khẩu lưu dưới dạng salt ngẫu nhiên và khóa dẫn xuất bằng scrypt. Chuỗi băm giả giữ bước tính scrypt
+// cả khi chưa có băm để kiểm tra.
 const options = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
 const missing = '00000000000000000000000000000000:' + '0'.repeat(64);
 
@@ -24,6 +26,8 @@ function verify(password, hash) {
   return timingSafeEqual(actual, Buffer.from(key, 'hex')) && Boolean(hash);
 }
 
+// Chuẩn hóa định danh trước khi kiểm tra trùng email và mã nhân sự. Chỉ đường khởi tạo IT được cấp sẵn vai
+// trò, còn tài khoản mới nhận quyền qua nghiệp vụ phân quyền.
 function insert({ email, name, hr, dept, password }, actor) {
   email = typeof email === 'string' ? email.trim().toLowerCase() : '';
   name = typeof name === 'string' ? name.trim() : '';
@@ -56,6 +60,8 @@ function create(actor, input) {
   return insert(input, actor);
 }
 
+// Kiểm tra bảng rỗng và tạo IT trong cùng giao dịch để hai lần khởi tạo song song không tạo hai quản trị
+// viên đầu tiên.
 function bootstrap(input) {
   return db.tx(() => {
     if (db.get('SELECT id FROM users LIMIT 1')) throw conflict('CSDL đã có người dùng.');
@@ -63,6 +69,8 @@ function bootstrap(input) {
   });
 }
 
+// Người dùng tự đổi phải xác minh mật khẩu hiện tại. IT có thể đặt lại cho người khác. Thay băm, xóa bộ
+// đếm sai và thu hồi phiên trong cùng giao dịch.
 function updatePassword(actor, id, password, current) {
   const self = actor.id === id;
   if (!self && !actor.hasRole('it')) throw forbidden();

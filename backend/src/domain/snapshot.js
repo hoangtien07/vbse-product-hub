@@ -36,6 +36,8 @@ function productView(user, p, lotRows, fileSizes) {
   return out;
 }
 
+// Dựng dữ liệu khởi tạo cho giao diện từ nhiều nhóm nghiệp vụ. Áp dụng vai trò, quyền riêng và phạm vi
+// trước khi đưa từng nhóm dữ liệu vào kết quả.
 function snapshot(user) {
   const now = clock.now();
   const sizes = Object.fromEntries(db.all('SELECT id,size FROM files').map(f => [f.id, f.size]));

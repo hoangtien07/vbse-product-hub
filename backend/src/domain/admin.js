@@ -31,6 +31,7 @@ function gate(actor, targetId) {
   if (actor.id === targetId) throw forbidden('Bạn không thể thay đổi quyền của chính mình.');
   const u = db.get('SELECT * FROM users WHERE id=?', targetId); if (!u) throw notFound(); return u;
 }
+// Kiểm tra vai trò xung đột, phạm vi và hạn ủy quyền trước khi ghi lần cấp quyền và căn cứ.
 function grantRole(actor, targetId, { role, scope, to, basis }) {
   const u = gate(actor, targetId);
   if (!ROLES.includes(role)) throw bad('Vai trò không hợp lệ.');
@@ -108,6 +109,8 @@ function reportCsv(user) {
 
 /* ---------- 6 báo cáo chuẩn (SCR12-AC01..04): danh mục theo phòng, tình trạng duyệt, sắp hết hiệu lực, nguồn hàng, lịch sử chính sách, nhật ký ---------- */
 const REPORT_KINDS = { dept: 'Danh mục theo phòng', approval: 'Tình trạng duyệt', expiring: 'Sắp hết hiệu lực', stock: 'Nguồn hàng', policy: 'Lịch sử chính sách' };
+// Định dạng các báo cáo theo từng nhóm nghiệp vụ. Phạm vi phòng và quyền chi tiết được áp dụng trước khi
+// xuất dữ liệu.
 function reportKind(user, kind, q = {}) {
   if (!REPORT_KINDS[kind]) throw notFound('Loại báo cáo không hợp lệ (dept | approval | expiring | stock | policy).');
   if (!(user.hasRole('checker', 'approver', 'lead', 'it', 'stock') || user.can('report'))) throw forbidden();

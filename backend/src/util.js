@@ -1,4 +1,6 @@
 'use strict';
+// Mang mã trạng thái và dữ liệu lỗi có cấu trúc giữa lớp nghiệp vụ và HTTP. Ví dụ dữ liệu bổ sung có thể
+// chứa phiên bản mới nhất của hồ sơ.
 class HttpError extends Error {
   constructor(status, message, extra) { super(message); this.status = status; this.extra = extra || {}; }
 }

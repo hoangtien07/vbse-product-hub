@@ -13,6 +13,8 @@ const { HttpError } = require('./util');
 const log = require('./log');
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+// Đọc JSON theo từng phần và giới hạn tổng số byte ngay khi nhận. API trả 400 cho JSON lỗi và chặn yêu cầu
+// vượt giới hạn trước khi chạy nghiệp vụ.
 function readBody(req, limit = 28 * 1024 * 1024) {
   return new Promise((resolve, reject) => { const chunks = []; let n = 0;
     req.on('data', d => { n += d.length; if (n > limit) { reject(new HttpError(413, 'Nội dung gửi lên quá lớn.')); req.destroy(); } else chunks.push(d); });
@@ -32,6 +34,8 @@ function cors(req, res) {
 }
 const send = (res, status, obj, headers = {}) => { const b = JSON.stringify(obj); res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(b), 'cache-control': 'no-store', ...headers }); res.end(b); };
 
+// Quyền truy cập được kiểm tra trước khi gọi handler. Các thao tác ghi đã đăng nhập cần header chống CSRF.
+// Handler có thể trả JSON, tệp hoặc stream để dùng chung API trên local và Vercel.
 async function handleApi(req, res, url) {
   const m = routes.match(req.method, url.pathname);
   if (!m) return send(res, routes.pathExists(url.pathname) ? 405 : 404, { error: 'Không tìm thấy API.' });
@@ -52,6 +56,7 @@ async function handleApi(req, res, url) {
   if (raw.json) return send(res, raw.status || 200, raw.json, raw.headers);
   res.writeHead(raw.status, raw.headers); res.end();
 }
+// Bản Node local ánh xạ URL gốc tới index.html và chỉ phục vụ các đường dẫn nằm trong thư mục giao diện.
 function serveStatic(req, res, url) {
   if (!cfg.staticDir) { res.writeHead(404); return res.end(); }
   let p = decodeURIComponent(url.pathname); if (p === '/') p = '/index.html';
@@ -60,6 +65,8 @@ function serveStatic(req, res, url) {
   fs.stat(file, (e, st) => { if (e || !st.isFile()) { res.writeHead(404); return res.end('Not found'); }
     res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream' }); fs.createReadStream(file).pipe(res); });
 }
+// Điểm vào HTTP dùng chung. Lỗi nghiệp vụ mang mã trạng thái riêng. Nếu stream đã gửi header rồi bị lỗi,
+// đóng kết nối vì lúc đó không thể trả thêm JSON lỗi.
 function requestListener(req, res) {
   return (async () => {
     const t0 = Date.now();

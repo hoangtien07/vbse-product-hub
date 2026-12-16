@@ -14,6 +14,8 @@ async function read(pathname) {
   return blob.stream;
 }
 
+// Đặt các phần tệp dưới thư mục staging của chính người tải. Mã đợt và số thứ tự được kiểm tra trước khi
+// ghép vào đường dẫn Blob.
 function chunkPath(user, upload, index) {
   if (typeof upload !== 'string' || !/^[a-f0-9-]{36}$/.test(upload) ||
       !Number.isInteger(index) || index < 0 || index >= 14) throw bad('Mã hoặc thứ tự tải tệp không hợp lệ.');
@@ -28,6 +30,8 @@ async function saveChunk(user, { upload, index, contentBase64 }) {
   return { ok: true };
 }
 
+// Tải các phần theo thứ tự, kiểm tra kích thước thật sau khi ghép và chuyển dữ liệu sang định dạng nghiệp
+// vụ hiện có. Xóa phần tạm sau khi handler thành công.
 async function withUpload(user, body, maxBytes, handler) {
   if (!body.upload) return handler(body);
   const { upload, chunks } = body;
@@ -43,6 +47,7 @@ async function withUpload(user, body, maxBytes, handler) {
   return result;
 }
 
+// Dọn các đợt tải bỏ dở theo tuổi tệp, theo từng trang kết quả Blob.
 async function cleanStaging() {
   const old = Date.now() - 24 * 3600000;
   let cursor;

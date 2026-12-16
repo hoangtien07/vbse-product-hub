@@ -28,6 +28,7 @@ function checkIdle(){
   if(elapsed>=idleMs-120000){ if(!idleWarned){ idleWarned=true; toast('Phiên làm việc sẽ kết thúc sau 2 phút. Vui lòng lưu dữ liệu đang nhập.','err'); } }
   else idleWarned=false;
 }
+// Thay nội dung các mảng tại chỗ để màn hình đang tham chiếu chúng đọc được dữ liệu mới sau mỗi lần nạp.
 A.hydrate=snap=>{
   A.snap=snap; CFG.now=snap.now;
   setArr(USERS,snap.users);
@@ -65,6 +66,8 @@ async function act(fn,ok){
 const dstr=d=>d?A.toInput(d):null;
 
 /* ---------- Khởi động ---------- */
+// Dùng /api/health để chọn chế độ máy chủ và xác định kiểu đăng nhập. Khi có kết nối, cài hành động API
+// trước khi khôi phục phiên.
 A.boot=async()=>{
   let h=null; try{ const r=await fetch('/api/health',{cache:'no-store'}); if(r.ok&&(r.headers.get('content-type')||'').includes('json')) h=await r.json(); }catch(e){}
   if(!h){
@@ -87,6 +90,8 @@ A.boot=async()=>{
 const editing=()=>{ const sc=S.cur; return (sc==='scr07'&&S.s7&&S.s7.mode==='wizard')||(sc==='scr10'&&S.s10&&S.s10.mode==='form')||(sc==='scr11'&&S.s11&&S.s11.step>1)||sc==='scr06'||$('modal-host').children.length>0||S.dirty; };
 async function poll(){ if(!S.userId||document.hidden||busy||editing()) return; try{ await A.refresh(); A.rerender(); }catch(e){ if(e.status===401) A.fail(e); } }
 
+// Ghi đè các hành động mô phỏng đã khai báo trong màn hình bằng lời gọi API, đồng thời giữ nguyên các hàm
+// dựng giao diện.
 function patch(){
   A.log=()=>{}; A.notify=()=>{}; A.tick=()=>{};            // nhật ký và thông báo do máy chủ ghi
 
@@ -117,6 +122,8 @@ function patch(){
   A.actions.simIdleWarn=()=>{ lastActivity=Date.now()-(A.sessionIdleMinutes*60000-119000); idleWarned=false; checkIdle(); };   // lùi "lần hoạt động cuối" còn ~1 phút 59 trước hạn, để thấy cảnh báo ngay mà không phải chờ thật
 
   /* ===== Thông báo ===== */
+  // Dùng chung form dạng modal cho tạo tài khoản, đổi mật khẩu và đặt lại mật khẩu. Chặn gửi hai lần trong
+  // khi chờ kết quả.
   const accountDialog=(title, fields, save)=>{
     A.modal({title,body:`${fields}<div id="account-error" class="small" role="alert"></div>`,
       foot:'<button class="btn sec" data-act="closeModal">Hủy</button><button class="btn" id="account-save">Lưu</button>'});
@@ -230,6 +237,8 @@ function patch(){
   A.actions.s7Feat=el=>{ const p=A.prod(el.dataset.id); act(()=>api.put(`/products/${p.id}/featured`,{on:!p.featured}),p.featured?'Đã bỏ khỏi sản phẩm tiêu biểu.':'Đã chọn là sản phẩm tiêu biểu.'); };
   // Tài liệu: tải lên thật; tên chứa "virus"/"malware" hoặc chuỗi EICAR bị máy chủ cách ly
   const b64=buf=>{ let s=''; const u=new Uint8Array(buf); for(let i=0;i<u.length;i+=0x8000) s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(s); };
+  // Tách dữ liệu base64 thành các phần vừa giới hạn request của Vercel. Lần gọi cuối gửi mã đợt và số phần
+  // để backend ghép lại.
   async function uploadPayload(contentBase64){
     const partSize=2*1024*1024;
     if(!A.cloud||contentBase64.length<=partSize) return {contentBase64};

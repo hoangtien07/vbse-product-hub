@@ -52,6 +52,7 @@ A.screens.scr09 = {
   </div></div>`;
  }
 };
+// Dựng form giữ chỗ theo lô đang chọn, đơn vị của lô và quyền thao tác.
 function reserveForm(rows,sel){
   const r=S.r9; const e=r.err||{}; const opts=rows.filter(x=>A.isSelling(x.p)||A.hasRole('stock'));
   const exp=r.expires||A.toInputDT(new Date(CFG.now.getTime()+2*864e5));
@@ -320,6 +321,8 @@ A.actions.s11File = el => { const f=el.files[0]; if(!f) return; S.s11.info=null;
   if(f.size>5*1048576){ S.s11.err='Tệp vượt giới hạn 5 MB hoặc 2.000 dòng. Vui lòng chia nhỏ.'; return A.rerender(); }   // V02
   runValidate({name:f.name,size:f.size,real:true}); };
 A.actions.s11Sample = () => runValidate({name:'Nhap_san_pham_mau_48_dong.xlsx',size:48213,real:false});
+// Xử lý phần xem trước của chế độ mô phỏng. Khi kết nối máy chủ, lớp API thay thế hành động đọc và kiểm
+// tra tệp.
 function runValidate(file){
   const s=S.s11; s.err=null; const sig=`${s.tpl}|${file.name}|${file.size}`;
   if(S.batches[sig]){ s.info=`Đợt ${S.batches[sig]} đã được xử lý trước đó với cùng tệp; chạy lại không nhân đôi dữ liệu (BR02).`; return A.rerender(); }

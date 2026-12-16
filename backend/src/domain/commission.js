@@ -11,6 +11,8 @@ function calc(pol, term, baseDong) {
     return { amount: Number(q(B * R4(rt))), ratePct: rt, rows: null, mode: 'Theo kỳ hạn' };
   }
   const rows = [];
+  // Với lũy tiến, tính riêng phần giá trị nằm trong từng khoảng, cộng phần chưa làm tròn rồi làm tròn tổng
+  // đến đồng.
   if (pol.tierMode === 'progressive') {
     let sum = 0n;
     pol.tiers.forEach((t, i) => {
@@ -20,6 +22,7 @@ function calc(pol, term, baseDong) {
     });
     return { amount: Number(q(sum)), rows, mode: 'Lũy tiến từng phần' };
   }
+  // Với cách tính toàn bộ theo bậc, áp dụng một tỷ lệ cho toàn bộ giá trị tại bậc đạt được.
   const t = pol.tiers.find(x => baseDong >= x.from * 1e9 && (x.to == null || baseDong < x.to * 1e9)) || pol.tiers[pol.tiers.length - 1];
   pol.tiers.forEach((x, i) => rows.push({ tier: i + 1, from: x.from, to: x.to, rate: x.rate, part: x === t ? baseDong : 0, amount: x === t ? Number(q(B * R4(x.rate))) : 0 }));
   return { amount: Number(q(B * R4(t.rate))), ratePct: t.rate, rows, mode: 'Toàn bộ theo bậc đạt được' };

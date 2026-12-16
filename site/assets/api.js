@@ -2,6 +2,8 @@
 (function (g) {
   class ProductHubApi {
     constructor(base = '/api') { this.base = base; }
+    // Chuẩn hóa cookie phiên, header chống CSRF và JSON cho các yêu cầu. Phản hồi 401 ngoài form đăng nhập được
+    // chuyển thành lỗi hết phiên để giao diện quay về màn hình đăng nhập.
     async req(method, path, body, headers = {}) {
       const r = await fetch(this.base + path, { method, credentials: 'include', headers: { 'content-type': 'application/json', 'x-requested-with': 'XMLHttpRequest', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
       const ct = r.headers.get('content-type') || ''; const data = ct.includes('json') ? await r.json() : await r.text();

@@ -6,6 +6,8 @@ const db = require('../src/db');
 const accounts = require('../src/accounts');
 const { seedCatalog } = require('../src/catalog-seed');
 
+// Áp dụng schema, bổ sung danh mục chuẩn và tạo người dùng IT trong PostgreSQL. Các lần chạy sau gặp CSDL
+// đã có người dùng thì bỏ qua bước tạo IT.
 try {
   if (!cfg.cloud || !process.env.DATABASE_URL) throw new Error('Cần đặt DATABASE_URL cho CSDL PostgreSQL của dự án.');
   db.tx(() => {

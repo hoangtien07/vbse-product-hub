@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS products (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_products_dept ON products(dept, state);
+-- Nguồn hàng dùng khóa ghép sản phẩm và lô. Số lượng lưu theo phần nghìn để kiểm tra số dư với số nguyên.
 CREATE TABLE IF NOT EXISTS lots (
   product_id TEXT NOT NULL REFERENCES products(id), lot_id TEXT NOT NULL, unit TEXT NOT NULL,
   limit_m INTEGER NOT NULL CHECK (limit_m >= 0),   -- lưu theo phần nghìn để tránh sai số số thực
@@ -78,6 +79,8 @@ CREATE TABLE IF NOT EXISTS saved_results (       -- kết quả tính đã lưu:
 );
 CREATE TRIGGER IF NOT EXISTS saved_no_update BEFORE UPDATE ON saved_results BEGIN SELECT RAISE(ABORT,'kết quả đã lưu là bất biến'); END;
 
+-- Hồ sơ ghi riêng bước duyệt, phiên bản của lần xử lý và nội dung đề xuất. Dữ liệu này hỗ trợ gửi lại và
+-- phát hiện quyết định trên phiên bản cũ.
 CREATE TABLE IF NOT EXISTS dossiers (
   id TEXT PRIMARY KEY, type TEXT NOT NULL, obj_type TEXT NOT NULL, obj_id TEXT NOT NULL, obj_ver INTEGER,
   title TEXT NOT NULL, dept TEXT NOT NULL, by_user TEXT NOT NULL, created_at TEXT NOT NULL,

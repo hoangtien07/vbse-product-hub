@@ -6,6 +6,8 @@ const cfg = require('./config');
 const { seedCatalog } = require('./catalog-seed');
 
 let db;
+// Mở SQLite theo nhu cầu, dựng schema và chạy migration cho máy local. Kết nối được dùng lại đến khi
+// close.
 function open(file = cfg.dbFile) {
   if (db) return db;
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -47,4 +49,6 @@ function nextSeq(name) {
   });
 }
 module.exports = { open, close, get, all, run, exec, tx, nextSeq };
+// Hai môi trường dùng chung giao diện get/all/run/tx. Khi có DATABASE_URL, chuyển sang bộ kết nối
+// PostgreSQL.
 if (process.env.DATABASE_URL) module.exports = require('./postgres');

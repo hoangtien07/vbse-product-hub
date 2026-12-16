@@ -24,6 +24,8 @@ async function upload(user, productId, { name, security, contentBase64 }) {
   if (!['public', 'internal', 'restricted'].includes(security)) throw bad('Mức bảo mật không hợp lệ.');
   const p = products.getRow(productId); if (!p || !user.inScope(p.dept) || !user.hasRole('entry')) throw forbidden();
   const id = 'f-' + crypto.randomBytes(6).toString('hex'); const sha = crypto.createHash('sha256').update(buf).digest('hex');
+  // Trên cloud, lưu tài liệu đạt bước kiểm tra vào Blob trước khi gắn vào nháp. Nếu ghi metadata thất bại,
+  // cố gắng thu hồi tệp vừa lưu.
   if (cfg.cloud) {
     const store = require('../cloud-files');
     const blobPath = `documents/${id}.${ext}`;
@@ -51,6 +53,8 @@ async function upload(user, productId, { name, security, contentBase64 }) {
   audit.log(user.id, 'Tải tài liệu', productId, '—', f.name, `${security} • ${result}`);
   return { id, name: f.name, security, scan: result };
 }
+// Kiểm tra sản phẩm có hiển thị cho người gọi, kết quả quét và quyền xem tài liệu hạn chế trước khi trả
+// đường dẫn nội bộ.
 function download(user, fileId) {
   const f = db.get('SELECT * FROM files WHERE id=?', fileId); if (!f) throw notFound();
   const p = products.full(products.getRow(f.product_id)); if (!p || !products.visible(user, p)) throw notFound();

@@ -147,6 +147,7 @@ function stepBody(d,st){
   const nav=`<div class="btn-row" style="justify-content:space-between;margin-top:14px"><button class="btn sec" data-act="s7Step" data-d="-1" ${st===1?'disabled':''}>← Quay lại</button><button class="btn" data-act="s7Step" data-d="1" ${st===6?'disabled':''}>Tiếp tục →</button></div>`;
   return `<div class="card navy-h"><div class="hd"><h3>${title}</h3><div class="sub">${sub}</div></div><div class="bd">${h}${nav}</div></div>`;
 }
+// Cập nhật lỗi và trạng thái nút theo dữ liệu hiện tại mà không vẽ lại toàn bộ wizard khi đang nhập.
 function refreshForm(){
   const d=S.draft; if(!d) return; const L=validate(d); const t=S.s7.touched, all=S.s7.showAll;
   document.querySelectorAll('[data-errfor]').forEach(e=>{ const f=e.dataset.errfor; const it=L.find(x=>x.field===f&&(x.lvl!=='warn'||true)); const show=it&&(t[f]||all||it.lvl==='save'&&t[f]); e.classList.toggle('hidden',!show); e.textContent=show?it.msg:''; e.style.color=it&&it.lvl==='warn'?'#9a6700':''; const w=e.closest('.fld'); if(w) w.classList.toggle('invalid',!!(show&&it.lvl!=='warn')); });
@@ -259,6 +260,8 @@ A.screens.scr08 = {
    <div>${d?detail(d):`<div class="card empty">Chọn một hồ sơ để xem so sánh phiên bản và xử lý.</div>`}</div></div>`;
  }
 };
+// Dựng chi tiết hồ sơ dựa trên bước xử lý, lịch sử và quyền quyết định. Backend kiểm tra lại phiên bản khi
+// nhận yêu cầu.
 function detail(d){
   const me=A.me(); const f=S.s8; const ownDoc=d.by===me.id; const can=A.canProcess(d);
   const stale=f.openRev!=null&&f.openRev!==d.rev;

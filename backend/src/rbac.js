@@ -22,6 +22,7 @@ function loadUser(userId) {
     canSeeStockDetail() { return this.perms.has('stockDetail') || this.hasRole('stock', 'checker', 'approver', 'lead'); },
   };
 }
+// Chỉ xuất hồ sơ và quyền cần cho giao diện. Thông tin xác thực vẫn ở máy chủ.
 const publicUser = u => ({
   id: u.id, hrCode: u.hr, name: u.name, email: u.email, dept: u.dept, title: u.title,
   roles: [...u.roles], perms: [...u.perms], scope: [...u.scope],

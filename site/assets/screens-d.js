@@ -92,6 +92,7 @@ A.screens.scr13={
  }
 };
 A.actions.s13Tab=el=>{ S.s13.tab=el.dataset.v; A.rerender(); };
+// Hiển thị danh sách người dùng có thể tra cứu và phần chi tiết của tài khoản đang chọn.
 function rolesTab(){
   const f=S.s13; const q=A.norm(f.q);
   const rows=USERS.filter(u=>!q||A.norm(u.name+' '+u.hr+' '+u.email).includes(q));
@@ -128,6 +129,8 @@ A.actions.s13GroupToggle=el=>{ if(!A.hasRole('it')) return; const kind=el.datase
   const maps={group:GROUP_ACTIVE,type:TYPE_ACTIVE,unit:UNIT_ACTIVE,dept:DEPT_ACTIVE,channel:CHANNEL_ACTIVE}; const map=maps[kind]||GROUP_ACTIVE;
   const label=kind==='type'?(TYPES[code]||code):(kind==='unit'||kind==='channel')?code:(DEPTS[code]?DEPTS[code].name:code);
   map[code]=on; A.log(on?'Kích hoạt mục danh mục':'Ngừng sử dụng mục danh mục',`${kind}:${label}`,on?'Ngừng dùng':'Đang dùng',on?'Đang dùng':'Ngừng dùng'); A.toast(on?'Đã kích hoạt lại.':'Đã ngừng sử dụng; dữ liệu đã dùng mục này không bị ảnh hưởng.','ok'); A.rerender(); };
+// Dựng vai trò, quyền riêng và thao tác quản trị theo tài khoản được chọn. Tài khoản của người đang đăng
+// nhập có chế độ chỉ xem cho phần quyền.
 function detail(u,ro){
   const me=A.me(); const self=u.id===me.id; const rs=USER_ROLES[u.id]||[]; const e=S.s13.err;
   const actions=A.mode==='managed'&&!self&&!ro?`<div class="btn-row" style="margin-top:12px"><button class="btn sec sm" data-act="resetPassword" data-id="${esc(u.id)}">Đặt lại mật khẩu</button><button class="btn sec sm" data-act="accountStatus" data-id="${esc(u.id)}" data-status="${u.status==='active'?'locked':'active'}">${u.status==='active'?'Khóa tài khoản':'Mở khóa tài khoản'}</button></div>`:'';

@@ -19,6 +19,8 @@ const { timingSafeEqual } = require('node:crypto');
 const { HttpError, forbidden } = require('./util');
 
 // [method, path, handler, opts]. opts.public = không cần đăng nhập; handler trả object (JSON) hoặc {__raw:{status,headers,body}}
+// Mỗi mục gắn phương thức HTTP với mẫu đường dẫn, handler và cờ public. Tên tham số trong mẫu được giữ để
+// match giải mã thành c.params.
 const R = [];
 const route = (m, p, h, o = {}) => R.push({ m, h, o, keys: [], re: new RegExp('^' + p.replace(/:(\w+)/g, (_, k) => '([^/]+)') + '/?$'), names: [...p.matchAll(/:(\w+)/g)].map(x => x[1]) });
 const notIT = u => { if (u.hasRole('it')) throw forbidden('Tài khoản quản trị IT không xem dữ liệu nghiệp vụ.'); };
@@ -68,6 +70,8 @@ route('POST', '/api/products/:id/clone', c => products.clone(c.user, c.params.id
 route('POST', '/api/products/:id/pause', c => products.pause(c.user, c.params.id, c.body.reason));
 route('POST', '/api/products/:id/restore-request', c => products.requestRestore(c.user, c.params.id, c.body.reason));
 route('PUT', '/api/products/:id/featured', c => products.setFeatured(c.user, c.params.id, !!c.body.on));
+// Chỉ người có nghiệp vụ nhập Excel hoặc nhập liệu được ghi các phần tệp. Quyền trên từng sản phẩm vẫn
+// được kiểm tra khi ghép và đính kèm tài liệu.
 route('POST', '/api/uploads/chunk', c => {
   if (!cfg.cloud || (!c.user.hasRole('entry') && !c.user.can('import'))) throw forbidden();
   return require('./cloud-files').saveChunk(c.user, c.body);
@@ -160,6 +164,8 @@ route('POST', '/api/dev/advance-day', c => {
   return { now: process.env.APP_NOW, jobs: jobs.tick() };
 });
 route('POST', '/api/admin/run-jobs', c => { if (!c.user.hasRole('it')) throw forbidden(); return jobs.tick(); });
+// Cron gọi endpoint bằng Bearer secret. Giao dịch bao quanh đợt xử lý giúp các lần gọi đồng thời cập nhật
+// trạng thái theo thứ tự.
 route('GET', '/api/cron', async c => {
   const secret = process.env.CRON_SECRET;
   const expected = Buffer.from('Bearer ' + (secret || ''));

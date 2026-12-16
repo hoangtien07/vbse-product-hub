@@ -41,6 +41,8 @@ function requestExport(user, kind, q) {
   w.on('error', e => db.run("UPDATE export_jobs SET status='error', error=?, done_at=? WHERE id=?", e.message, clock.iso(clock.now()), id));
   return { queued: true, jobId: id };
 }
+// Tạo nội dung XLSX trong lần gọi hiện tại. Báo cáo vượt ngưỡng trả ngay được lưu vào Blob riêng tư và tra
+// lại bằng mã báo cáo.
 async function cloudExport(user, kind, columns, rows, sheetName) {
   const buffer = writeXlsxBuffer(columns, rows, sheetName);
   if (rows.length <= cfg.biz.exportBigRows && buffer.length < 4 * 1048576) return { sync: true, buffer };

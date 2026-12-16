@@ -7,6 +7,8 @@ let worker;
 let port;
 let inTransaction = false;
 
+// Gửi lệnh và một tín hiệu riêng cho worker. Luồng gọi đợi kết quả để các hàm nghiệp vụ đồng bộ có thể giữ
+// nguyên cách đọc và cập nhật dữ liệu.
 function call(operation, sql, args = []) {
   if (!worker) {
     const channel = new MessageChannel();
@@ -40,6 +42,7 @@ function close() {
   worker = port = null;
 }
 
+// Callback lồng nhau dùng chung giao dịch đang mở. Chỉ tầng ngoài cùng được commit hoặc rollback.
 function tx(fn) {
   if (inTransaction) return fn();
   call('begin');
@@ -56,6 +59,7 @@ function tx(fn) {
   }
 }
 
+// Tăng bộ đếm tại CSDL trong một câu lệnh để các Function đồng thời không cấp trùng số.
 function nextSeq(name) {
   return tx(() => call('get', 'INSERT INTO sequences(name,value) VALUES(?,1) ON CONFLICT(name) DO UPDATE SET value=sequences.value+1 RETURNING value', [name]).value);
 }

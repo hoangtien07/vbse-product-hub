@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS products (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_products_dept ON products(dept, state);
+-- Dùng số nguyên 64 bit cho số lượng tính theo phần nghìn. Ràng buộc số dư bảo vệ cả cập nhật trực tiếp tại
+-- CSDL.
 CREATE TABLE IF NOT EXISTS lots (
   product_id TEXT NOT NULL REFERENCES products(id), lot_id TEXT NOT NULL, unit TEXT NOT NULL,
   limit_m BIGINT NOT NULL CHECK (limit_m >= 0),   -- lưu theo phần nghìn để tránh sai số số thực
@@ -121,6 +123,7 @@ CREATE TABLE IF NOT EXISTS files (
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email_lower ON users(lower(email));
 
+-- Trigger dùng chung cho bảng nhật ký, phát sinh nguồn hàng và kết quả tính cần bảo toàn lịch sử.
 CREATE OR REPLACE FUNCTION product_hub_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION 'Bản ghi là bất biến';

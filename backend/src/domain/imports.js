@@ -65,6 +65,8 @@ function validateRows(user, template, sheet, rule) {
   }
   return { total: data.length, valid, errors, dups };
 }
+// Bước xem trước kiểm tra quyền, mẫu và dấu vân tay của tệp, sau đó lưu kết quả theo đợt. Đợt đã hủy trước
+// khi tạo dữ liệu cho phép tải lại cùng tệp.
 function validate(user, { template, filename, contentBase64, rule }) {
   if (!user.can('import')) throw forbidden('Bạn chưa được cấp quyền nhập dữ liệu Excel.');
   if (!['san_pham', 'lo'].includes(template)) throw bad('Mẫu nhập chưa hỗ trợ (san_pham | lo).');
@@ -92,6 +94,8 @@ function validate(user, { template, filename, contentBase64, rule }) {
     return { batchId: id, total: r.total, valid: r.valid.length, errors: r.errors, duplicates: r.dups.map(({ item, ...x }) => x), preview: r.valid.slice(0, 20) };
   });
 }
+// Tạo bản ghi từ dữ liệu đã kiểm tra và đóng đợt nhập trong một giao dịch. Gọi lại đợt đã xác nhận trả số
+// lượng trước đó.
 function commit(user, batchId, { rule }) {
   if (!['skip', 'newdraft'].includes(rule)) throw bad('Chọn quy tắc trùng mã: skip | newdraft.');
   return db.tx(() => {

@@ -12,6 +12,8 @@ const TYPE_PREFIX = { capital: 'SPV', service: 'DV', book: 'SKH', proprietary: '
 const AUDIENCES = ['Cá nhân', 'Tổ chức', 'NĐT chuyên nghiệp'];
 
 /* ---------- Đọc / dựng đối tượng ---------- */
+// Giải mã hàng CSDL và ghép các cột chuẩn với dữ liệu JSON để các luồng nghiệp vụ dùng cùng cấu trúc sản
+// phẩm.
 function full(row) {
   if (!row) return null;
   const d = jparse(row.data, {});
@@ -38,6 +40,7 @@ function states(p, lots) {
 }
 const incentiveShown = p => !!p.incentive && (!p.incentiveUntil || dayEnd(p.incentiveUntil) >= clock.now());
 
+// Kiểm tra khả năng nhìn thấy sản phẩm từ trạng thái và quyền người gọi trước khi tạo phản hồi chi tiết.
 function visible(user, p) {
   if (p.nodist && !user.can('proprietary')) return false;                                   // SCR02-BR05
   if (p.state === 'cancelled') return false;
@@ -82,6 +85,7 @@ function get(user, id) {
 }
 
 /* ---------- Kiểm tra dữ liệu (SCR07-V01..V12) ---------- */
+// Tập hợp lỗi theo trường để form có thể lưu nháp nhưng chặn gửi hồ sơ khi thiếu dữ liệu bắt buộc.
 function validate(p) {
   const L = []; const add = (field, level, msg, code) => L.push({ field, level, message: msg, code });   // level: save | submit | warn
   const name = (p.name || '').trim();
@@ -163,6 +167,7 @@ function updateDraft(user, id, body, expectedRev) {
     persist({ id }, { ...n, name: n.name || '' }); audit.log(user.id, 'Lưu nháp sản phẩm', id, `rev ${row.rev}`, `rev ${row.rev + 1}`, ''); return detail(user, id);
   });
 }
+// Kiểm tra nháp, dựng nội dung hồ sơ duyệt và khóa chỉnh sửa trong cùng giao dịch.
 function submitDraft(user, id) {
   return db.tx(() => {
     const { row, p } = editableDraft(user, id); const v = validate(toValidatable(p)).filter(x => x.level !== 'warn');
@@ -189,6 +194,8 @@ const show = (k, v) => v == null || v === '' ? '—' : k === 'close' || k === 'i
 const isBlank = v => v == null || v === '' || (Array.isArray(v) && !v.length);
 const sameValue = (a, b) => (isBlank(a) && isBlank(b)) || JSON.stringify(a) === JSON.stringify(b);
 // Nháp sửa bản công bố: chỉ lưu tạm trên máy chủ, KHÔNG đổi bản đang công bố, mở lại được trước khi gửi kiểm tra
+// Nháp chỉnh sửa được lưu riêng trên sản phẩm đang công bố để người tra cứu tiếp tục thấy phiên bản hiện
+// hành.
 function saveEditDraft(user, id, body, expectedRev) {
   return db.tx(() => {
     const row = getRow(id); const p = full(row); if (!p || p.state !== 'published' || !user.inScope(p.dept) || !user.hasRole('entry')) throw forbidden('Bạn không có quyền sửa sản phẩm này.');
@@ -217,6 +224,7 @@ function proposeChange(user, id, body, effectiveInput) {
   });
 }
 // Gọi khi hồ sơ được duyệt (approvals) hoặc đến mốc hiệu lực (jobs)
+// Áp dụng đề xuất đã duyệt, đồng thời cập nhật phiên bản và lịch sử để có thể truy lại thay đổi.
 function applyChange(id, pend) {
   const p = full(getRow(id)); const data = { ...jparse(getRow(id).data, {}) };
   for (const [k, v] of Object.entries(pend.payload)) if (['close'].includes(k)) {} else data[k] = v;

@@ -1,6 +1,8 @@
 'use strict';
 // Đọc .xlsx tối thiểu (zip + XML) bằng zlib của Node: chỉ lấy sheet đầu, chuỗi dùng chung, số, chuỗi. Chặn công thức.
 const zlib = require('node:zlib');
+// Duyệt thư mục ZIP để tìm các phần XML cần cho mẫu nhập. Chặn kích thước giải nén theo từng phần và toàn
+// bộ trước khi chuyển sang xử lý XML.
 function unzip(buf) {
   let e = buf.length - 22; while (e >= 0 && buf.readUInt32LE(e) !== 0x06054b50) e--; if (e < 0) throw new Error('Không phải tệp .xlsx hợp lệ.');
   const n = buf.readUInt16LE(e + 10); let p = buf.readUInt32LE(e + 16); const files = {}; let total = 0;
@@ -17,6 +19,8 @@ function unzip(buf) {
 }
 const ent = s => s.replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d)).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 const colIdx = ref => { let n = 0; for (const c of /^[A-Z]+/.exec(ref)[0]) n = n * 26 + c.charCodeAt(0) - 64; return n - 1; };
+// Giữ vị trí ô và số hàng gốc để lỗi nhập chỉ đúng ô Excel. Ghi nhận ô công thức riêng thay vì dùng giá trị
+// đã tính lưu trong tệp.
 function readSheet(buf) {
   const f = unzip(buf); const sheet = f['xl/worksheets/sheet1.xml']; if (!sheet) throw new Error('Không tìm thấy sheet dữ liệu.');
   const sst = []; if (f['xl/sharedStrings.xml']) for (const m of f['xl/sharedStrings.xml'].matchAll(/<si>([\s\S]*?)<\/si>/g)) sst.push(ent([...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(x => x[1]).join('')));

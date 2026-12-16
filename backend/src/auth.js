@@ -51,6 +51,8 @@ async function jwks(uri, force) {
   const r = await fetch(uri); if (!r.ok) throw new HttpError(502, 'Không đọc được khóa công khai của SSO.');
   const keys = (await r.json()).keys; jwksCache = { at: Date.now(), keys }; return keys;
 }
+// Tạo state, nonce và PKCE verifier cho từng lượt SSO. Lưu chúng ở máy chủ để đối chiếu khi nhà cung cấp
+// chuyển hướng về.
 async function startLogin() {
   const d = await discovery();
   const state = crypto.randomBytes(16).toString('base64url'), nonce = crypto.randomBytes(16).toString('base64url');
@@ -62,6 +64,8 @@ async function startLogin() {
   return d.authorization_endpoint + (d.authorization_endpoint.includes('?') ? '&' : '?') + q;
 }
 // Xác thực chữ ký RS256 + iss/aud/exp/nonce của id_token
+// Kiểm tra chữ ký bằng khóa công khai và đối chiếu các claim với yêu cầu ban đầu trước khi chấp nhận danh
+// tính.
 async function verifyIdToken(idToken, nonce, d) {
   const [h, p, sig] = idToken.split('.'); if (!sig) throw new HttpError(401, 'id_token không hợp lệ.');
   const header = JSON.parse(Buffer.from(h, 'base64url')), claims = JSON.parse(Buffer.from(p, 'base64url'));
@@ -79,6 +83,7 @@ async function verifyIdToken(idToken, nonce, d) {
   if (claims.nonce !== nonce) throw new HttpError(401, 'Sai nonce.');
   return claims;
 }
+// Hoàn tất trao đổi mã OIDC, đối chiếu danh tính với người dùng nội bộ rồi mới cấp phiên làm việc.
 async function finishLogin(code, state, ip) {
   const st = db.get('SELECT * FROM oidc_state WHERE state=?', state);
   if (!st || clock.now() - new Date(st.created_at) > 600e3) throw new HttpError(400, 'Phiên đăng nhập SSO không hợp lệ hoặc đã hết hạn.');
@@ -109,6 +114,8 @@ function devLogin(userId, ip) {
 const DEMO_PASSWORD = 'Demo@123';
 const MSG_BAD_CREDENTIALS = 'Email hoặc mật khẩu không đúng.';
 const MSG_LOCKED = 'Tài khoản tạm khóa do nhập sai nhiều lần. Vui lòng thử lại sau 15 phút hoặc liên hệ IT.';
+// Đặt kiểm tra và cập nhật bộ đếm đăng nhập sai trong cùng giao dịch. Trả HttpError từ callback để ghi
+// khóa tạm và nhật ký trước khi báo lỗi cho HTTP.
 function passwordLogin(email, password, ip) {
   if (!['dev', 'managed'].includes(cfg.authMode)) throw new HttpError(404, 'Không tìm thấy.');
   const result = db.tx(() => verifyLogin(email, password, ip));

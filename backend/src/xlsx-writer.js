@@ -19,6 +19,7 @@ function crc32(buf) {
 }
 
 /* ---------- ZIP (chỉ phương pháp STORE = không nén; đơn giản, không rủi ro sai khung deflate) ---------- */
+// Gói từng phần XML vào ZIP và ghi CRC, offset cùng thư mục trung tâm để Excel đọc được workbook.
 function zip(files) {
   const localChunks = [], centralChunks = [];
   let offset = 0;
@@ -54,6 +55,8 @@ function zip(files) {
 /* ---------- XML tối thiểu cho một workbook 1 sheet ---------- */
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 function colLetter(n) { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
+// Ghi giá trị số dưới dạng ô số và văn bản dưới dạng chuỗi nội tuyến để trình đọc Excel phân biệt kiểu dữ
+// liệu.
 function cellXml(ref, v) {
   if (v == null || v === '') return '';
   if (typeof v === 'number' && isFinite(v)) return `<c r="${ref}"><v>${v}</v></c>`;

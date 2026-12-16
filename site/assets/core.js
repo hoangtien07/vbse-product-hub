@@ -202,6 +202,8 @@ A.actions.openSpec = el => A.openSpec(el.dataset.id);
 A.actionsChange = {specAC:(el)=>{ A.setSpecAC(el.dataset.k, el.checked); const dr=document.querySelector('#drawer .db'); const sc=SPEC.screens.find(s=>s.id===A._specId); }};
 
 /* ---------- Điều hướng ---------- */
+// Điều hướng bằng hash để mở lại được màn hình và đối tượng từ một liên kết. Kiểm tra dữ liệu đang sửa
+// trước khi rời màn hình.
 A.go = (screen, arg, opts={}) => {
   if(S.dirty && !opts.force && S.dirtyScreen && screen!==S.dirtyScreen){
     A.modal({title:'Thay đổi chưa lưu',body:`<div class="msg warn" style="margin:0">${A.icon('info',16)}<div>Bạn có thay đổi chưa lưu. Rời trang?</div></div>`,foot:`<button class="btn sec" data-act="closeModal">Ở lại</button><button class="btn red" id="leave-ok">Rời trang</button>`});
@@ -224,6 +226,8 @@ const NAV = [
 ];
 A.landing = () => A.hasRole('it') ? 'scr13' : 'scr02';
 
+// Chọn trang đăng nhập hoặc bố cục sau đăng nhập, rồi dựng menu và màn hình theo quyền của tài khoản hiện
+// tại.
 A.render = () => {
   const root=document.getElementById('app');
   const r=A.route();

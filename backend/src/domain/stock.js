@@ -58,6 +58,8 @@ function applyLimit(dossier, byUser) {
 
 /* ---------- Giữ chỗ ---------- */
 const resId = () => 'RS-' + String(100 + db.nextSeq('reservation')).padStart(4, '0');
+// Kiểm tra khóa chống lặp và số lượng khả dụng trước khi tăng lượng giữ. Số dư, phiếu và nhật ký được cập
+// nhật trong cùng giao dịch.
 function createReservation(user, { productId, lotId, qty, expiresAt, leadId, ref, idempotencyKey }) {
   if (!cfg.biz.reserveEnabled) throw forbidden('Giữ chỗ chưa được bật.');
   if (!user.hasRole('stock') && !user.can('reserve')) throw forbidden('Bạn chưa được cấp quyền tạo phiếu giữ chỗ.');
@@ -103,6 +105,7 @@ function transferReservation(user, id, { qty, basis }) {
     const qm = qty == null ? r.qty_m : toMilli(qty, r.unit); if (qm <= 0 || qm > r.qty_m) throw bad('Lượng phải lớn hơn 0 và không vượt lượng đang giữ.');
     basis = needBasis(basis); const before = avail(getLot(r.product_id, r.lot_id));
     db.run('UPDATE lots SET hold_m=hold_m-?, dist_m=dist_m+?, updated_at=? WHERE product_id=? AND lot_id=?', qm, qm, clock.iso(clock.now()), r.product_id, r.lot_id);
+    // Nếu chuyển một phần, giữ phần còn lại trên phiếu gốc và ghi một phiếu đã chuyển cho lượng phân phối.
     if (qm === r.qty_m) db.run("UPDATE reservations SET status='transferred' WHERE id=?", id);
     else { db.run('UPDATE reservations SET qty_m=qty_m-? WHERE id=?', qm, id);
       db.run("INSERT INTO reservations(id,product_id,lot_id,qty_m,unit,lead_id,expires_at,status,ref,created_by,idem_key,created_at) VALUES(?,?,?,?,?,?,?,'transferred',?,?,?,?)", resId(), r.product_id, r.lot_id, qm, r.unit, r.lead_id, r.expires_at, r.ref, r.created_by, 'tr-' + crypto.randomUUID(), clock.iso(clock.now())); }

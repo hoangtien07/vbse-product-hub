@@ -13,6 +13,8 @@ const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1, conn
 pool.on('error', () => {});
 let transaction;
 
+// Đổi dấu ? của truy vấn dùng chung sang tham số $n của PostgreSQL. Giữ nguyên dấu hỏi trong chuỗi SQL và
+// chuyển INSERT OR IGNORE sang cú pháp xung đột của PostgreSQL.
 function queryText(sql) {
   let parameter = 0;
   const bound = sql.replace(/'(?:''|[^'])*'|\?/g, match => match === '?' ? '$' + ++parameter : match);
@@ -47,6 +49,7 @@ async function execute(operation, sql, args) {
   if (operation === 'run') return { changes: result.rowCount };
 }
 
+// Đưa kết quả hoặc lỗi vào MessagePort trước khi đánh thức luồng gọi để luồng đó có thể đọc phản hồi ngay.
 port.on('message', async ({ operation, sql, args, signal }) => {
   try {
     port.postMessage({ value: await execute(operation, sql, args) });

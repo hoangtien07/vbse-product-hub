@@ -23,6 +23,7 @@ function create(user, { type, objType, objId, objVer, title, dept, diff, effecti
   audit.notify({ type: 'approval', title: `Hồ sơ ${id} chờ kiểm tra`, body: title, route: ['scr08', id], to: audit.usersWithRole('checker', dept), actor: user.id });
   return view(row(id));
 }
+// Dùng lại hồ sơ đã trả, thêm lịch sử gửi lại và cập nhật thời điểm tính hạn xử lý.
 function resubmit(user, d, diff) {
   const hist = jparse(d.history, []); hist.push({ step: 'Gửi lại', by: user.name, at: clock.iso(clock.now()), dec: 'Gửi', note: 'Đã sửa theo yêu cầu.' });
   db.run("UPDATE dossiers SET step='checking', rev=rev+1, diff=?, history=?, created_at=? WHERE id=?", JSON.stringify(diff || jparse(d.diff, [])), JSON.stringify(hist), clock.iso(clock.now()), d.id);
@@ -54,6 +55,8 @@ function get(user, id) {
 }
 
 /* ---------- Xử lý: kiểm tra đạt / duyệt / trả lại / từ chối ---------- */
+// Kiểm tra bước xử lý, người lập, phạm vi và phiên bản hồ sơ trước khi ghi. Trạng thái, tác động nghiệp
+// vụ, nhật ký và thông báo cùng nằm trong giao dịch.
 function act(user, id, { action, note, rev, confirmPast }) {
   return db.tx(() => {
     const d = row(id);
@@ -97,6 +100,8 @@ function reflect(d, step, user) {
   if (d.obj_type === 'policy') { const map = { approving: 'approving', returned: 'returned', rejected: 'rejected', checking: 'checking' }; if (map[step]) db.run('UPDATE policies SET state=? WHERE id=? AND ver=?', map[step], d.obj_id, d.obj_ver); }
   if (d.obj_type === 'product' && ['Sản phẩm mới'].includes(d.type)) { const m = { approving: 'checking', returned: 'returned', rejected: 'returned' }; if (m[step]) db.run('UPDATE products SET state=? WHERE id=?', m[step], d.obj_id); }
 }
+// Áp dụng quyết định theo loại đối tượng. Sản phẩm hoặc phiên bản có ngày hiệu lực tương lai được lưu để
+// tác vụ định kỳ công bố đúng thời điểm.
 function applyApproval(d, approver) {
   const now = clock.now(); const eff = new Date(d.effective_at || now); const immediate = eff <= clock.dayEnd(now); const payload = jparse(d.payload, {});
   const products = require('./products');

@@ -42,6 +42,7 @@ function validate(f, { newVer, base } = {}) {
   return E;
 }
 // Chồng hiệu lực cùng sản phẩm + đối tượng + cơ sở tính (V04); khi tạo phiên bản mới có thể kết thúc bản trước
+// Đối chiếu phạm vi sản phẩm và khoảng hiệu lực với các phiên bản liên quan để tìm chính sách giao nhau.
 function overlapOf(f, selfId, selfVer, endsPrev) {
   if (!f.from) return null; const to = f.to ? new Date(f.to) : new Date(2100, 0, 1), from = new Date(f.from);
   for (const r of db.all("SELECT * FROM policies WHERE state IN ('published','approved','checking','approving')")) {
@@ -91,6 +92,7 @@ function affectedResults(productIds, fromDate) {
     .filter(r => r.date && new Date(r.date).getTime() >= from);
 }
 function sampleResults(f) { if (f.kind !== 'tiered') return null; return { progressive: commission.calc({ ...f, tierMode: 'progressive' }, '', 7e9).amount, whole: commission.calc({ ...f, tierMode: 'whole' }, '', 7e9).amount, basis: '7 tỷ đồng' }; }
+// Cập nhật trạng thái phiên bản và ngày kết thúc của phiên bản cũ theo quyết định phê duyệt.
 function onApproved(d, approver, immediate) {
   const r = get_(d.obj_id, d.obj_ver); const eff = new Date(r.from_at); const live = eff <= clock.dayEnd(clock.now());
   db.run('UPDATE policies SET state=?, approver=? WHERE id=? AND ver=?', live ? 'published' : 'approved', approver.name, d.obj_id, d.obj_ver);
@@ -108,12 +110,16 @@ function end(user, id, ver, { endDate, basis }) {
 function onEnded(d, payload) { const to = new Date(payload.endDate); db.run('UPDATE policies SET to_at=?, state=? WHERE id=? AND ver=?', to.toISOString(), clock.dayEnd(to) < clock.now() ? 'expired' : 'published', d.obj_id, d.obj_ver); }
 
 /* ---------- Chọn chính sách theo ngày áp dụng (không lấy "bản gần nhất") ---------- */
+// Chọn phiên bản chính sách dựa trên sản phẩm và ngày tính để tra cứu đúng chính sách tại thời điểm yêu
+// cầu.
 function policyFor(productId, date) {
   const t = date.getTime(); const rows = db.all("SELECT p.* FROM policies p JOIN policy_products pp ON pp.policy_id=p.id AND pp.ver=p.ver WHERE pp.product_id=? AND p.state IN ('published','approved','expired')", productId)
     .map(rowView).filter(p => new Date(p.from).getTime() <= t && (!p.to || clock.dayEnd(new Date(p.to)).getTime() >= t));
   return rows.sort((a, b) => b.ver - a.ver)[0] || null;
 }
 /* ---------- Công cụ tính hoa hồng (SCR06) ---------- */
+// Kiểm tra quyền, chọn chính sách và quy đổi đầu vào về đồng. Khi lưu kết quả, lưu cả thông tin chính sách
+// đã dùng để có thể đối chiếu về sau.
 function calculate(user, { productId, date, value, unit, term, save }) {
   if (!user.canSeeCommission()) throw forbidden('Bạn chưa được cấp quyền xem hoa hồng.');
   const p = require('./products').full(require('./products').getRow(productId)); if (!p || !require('./products').visible(user, p)) throw notFound('Vui lòng chọn sản phẩm.');
